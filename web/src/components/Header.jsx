@@ -3,8 +3,10 @@ import { useNavigate } from 'react-router-dom';
 import DesktopSearchBar from './DesktopSearchBar';
 import MobileHeader from './MobileHeader';
 import CityWaitlistModal from './CityWaitlistModal';
+import LocationPermissionBanner, { detectUserLocation } from './LocationPermissionBanner';
 import {
   MapPin,
+  Navigation,
   Heart,
   Bell,
   User,
@@ -25,6 +27,37 @@ export default function Header({ user, selectedCity = 'tirupati', onCityChange, 
   // Responsive device check hook
   const [isMobile, setIsMobile] = useState(window.innerWidth <= 768);
   const [waitlistModalCity, setWaitlistModalCity] = useState(null);
+  const [detectedArea, setDetectedArea] = useState(() => {
+    try {
+      const saved = localStorage.getItem('manacity_user_location');
+      return saved ? JSON.parse(saved)?.areaLabel || '' : '';
+    } catch {
+      return '';
+    }
+  });
+  const [isDetectingLoc, setIsDetectingLoc] = useState(false);
+
+  const handleDetectedLocation = (loc) => {
+    if (!loc) return;
+    if (loc.areaLabel) setDetectedArea(loc.areaLabel);
+    if (loc.cityId && loc.cityId !== selectedCity) {
+      if (loc.cityId === 'tirupati' && onCityChange) {
+        onCityChange('tirupati');
+      }
+    }
+  };
+
+  const handleManualDetectLocation = async () => {
+    setIsDetectingLoc(true);
+    try {
+      const loc = await detectUserLocation();
+      handleDetectedLocation(loc);
+    } catch (err) {
+      alert(err.message);
+    } finally {
+      setIsDetectingLoc(false);
+    }
+  };
 
   useEffect(() => {
     const handleResize = () => {
@@ -164,6 +197,25 @@ export default function Header({ user, selectedCity = 'tirupati', onCityChange, 
             >
               {cities.map(c => <option key={c.id} value={c.id} style={{ backgroundColor: '#fff', color: '#0f172a' }}>{c.name}</option>)}
             </select>
+            <button
+              type="button"
+              onClick={handleManualDetectLocation}
+              disabled={isDetectingLoc}
+              title={detectedArea ? `Detected: ${detectedArea} (Click to refresh)` : 'Detect my current location'}
+              style={{
+                background: 'none',
+                border: 'none',
+                borderLeft: '1px solid #cbd5e1',
+                padding: '0 0 0 0.35rem',
+                marginLeft: '0.15rem',
+                cursor: isDetectingLoc ? 'wait' : 'pointer',
+                display: 'inline-flex',
+                alignItems: 'center',
+                color: detectedArea ? '#16a34a' : '#2563eb'
+              }}
+            >
+              <Navigation size={12} />
+            </button>
           </div>
         </div>
 
@@ -284,6 +336,8 @@ export default function Header({ user, selectedCity = 'tirupati', onCityChange, 
         ))}
       </div>
     </header>
+
+    <LocationPermissionBanner onLocationDetected={handleDetectedLocation} />
 
     <CityWaitlistModal
       isOpen={!!waitlistModalCity}

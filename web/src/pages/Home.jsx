@@ -2,6 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import axios from 'axios';
 import Header from '../components/Header';
+import QuickServicesSpotlight from '../components/QuickServicesSpotlight';
 import ClaimBusinessModal from '../components/ClaimBusinessModal';
 import UnonboardedEnquiryModal from '../components/UnonboardedEnquiryModal';
 import PhoneCollectionModal from '../components/PhoneCollectionModal';
@@ -690,34 +691,9 @@ export default function Home({
           box-shadow: 0 12px 24px -6px rgba(15, 23, 42, 0.14);
           border-color: #93c5fd !important;
         }
-        .mc-quick-card {
-          position: relative;
-          overflow: hidden;
-          transition: transform 0.28s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.28s ease, border-color 0.28s ease;
-        }
-        .mc-quick-card:hover {
-          transform: translateY(-6px) scale(1.015);
-          box-shadow: 0 22px 38px -10px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(251, 191, 36, 0.55);
-          border-color: rgba(251, 191, 36, 0.7) !important;
-        }
-        .mc-quick-card .mc-quick-img {
-          transition: transform 0.45s cubic-bezier(0.16, 1, 0.3, 1);
-        }
-        .mc-quick-card:hover .mc-quick-img {
-          transform: scale(1.09);
-        }
-        .mc-quick-card:hover .mc-quick-cta {
-          background-color: #fbbf24 !important;
-          color: #0f172a !important;
-        }
-        @keyframes quickPulseDot {
-          0%, 100% { opacity: 1; transform: scale(1); }
-          50% { opacity: 0.45; transform: scale(1.35); }
-        }
         @media (prefers-reduced-motion: reduce) {
           .mc-marquee-categories,
-          .mc-marquee-businesses,
-          .mc-marquee-quick {
+          .mc-marquee-businesses {
             animation: none;
           }
           .mc-marquee-viewport {
@@ -1084,16 +1060,12 @@ export default function Home({
                     biz.coverImageUrl ||
                     biz.photos?.[0] ||
                     'https://images.unsplash.com/photo-1497366216548-37526070297c?w=240&auto=format&fit=crop&q=80';
-                  const profileUrl = biz.subdomain
-                    ? `https://${biz.subdomain}.manacity.in`
-                    : `/site/${biz.slug || biz.id}`;
+                  const profileUrl = `/site/${biz.slug || biz.id}`;
 
                   return (
                     <a
                       key={`${biz.id}-${idx}`}
                       href={profileUrl}
-                      target={biz.subdomain ? '_blank' : '_self'}
-                      rel={biz.subdomain ? 'noreferrer' : undefined}
                       className="mc-biz-card"
                       style={{
                         width: '280px',
@@ -1129,8 +1101,9 @@ export default function Home({
                           style={{
                             width: '100%',
                             height: '100%',
-                            objectFit: biz.logoUrl ? 'contain' : 'cover',
-                            padding: biz.logoUrl ? '3px' : '0'
+                            objectFit: 'contain',
+                            padding: '3px',
+                            backgroundColor: '#ffffff'
                           }}
                           onError={(e) => {
                             e.currentTarget.src =
@@ -1199,305 +1172,21 @@ export default function Home({
           )}
         </div>
 
-        {/* HERO ROW 3 (SPOTLIGHT): Ultra-Appealing Quick Services Auto-Scrolling Showcase */}
-        <div style={{ maxWidth: '1280px', margin: '1.65rem auto 0', padding: '0 1.25rem', position: 'relative', zIndex: 1 }}>
-          <div style={{
-            position: 'relative',
-            borderRadius: '26px',
-            background: 'linear-gradient(135deg, #0b1120 0%, #172554 52%, #1d4ed8 100%)',
-            padding: '1.5rem 0 1.65rem',
-            boxShadow: '0 24px 50px -16px rgba(15, 23, 42, 0.42)',
-            border: '1px solid rgba(147, 197, 253, 0.22)',
-            overflow: 'hidden'
-          }}>
-            {/* Ambient Spotlight Glows */}
-            <div style={{
-              position: 'absolute',
-              top: '-90px',
-              left: '-60px',
-              width: '280px',
-              height: '280px',
-              borderRadius: '50%',
-              background: 'radial-gradient(circle, rgba(251, 191, 36, 0.22) 0%, transparent 70%)',
-              pointerEvents: 'none'
-            }} />
-            <div style={{
-              position: 'absolute',
-              bottom: '-100px',
-              right: '-40px',
-              width: '320px',
-              height: '320px',
-              borderRadius: '50%',
-              background: 'radial-gradient(circle, rgba(56, 189, 248, 0.25) 0%, transparent 70%)',
-              pointerEvents: 'none'
-            }} />
-
-            {/* Quick Services Header Row */}
-            <div style={{
-              padding: '0 1.5rem 1.1rem',
-              display: 'flex',
-              flexWrap: 'wrap',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: '0.85rem',
-              position: 'relative',
-              zIndex: 2
-            }}>
-              <div>
-                <div style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '0.45rem',
-                  backgroundColor: 'rgba(251, 191, 36, 0.16)',
-                  border: '1px solid rgba(251, 191, 36, 0.42)',
-                  color: '#fde68a',
-                  padding: '0.24rem 0.72rem',
-                  borderRadius: '999px',
-                  fontSize: '0.7rem',
-                  fontWeight: 800,
-                  letterSpacing: '0.06em',
-                  textTransform: 'uppercase',
-                  marginBottom: '0.45rem'
-                }}>
-                  <span style={{
-                    width: '7px',
-                    height: '7px',
-                    borderRadius: '50%',
-                    backgroundColor: '#34d399',
-                    display: 'inline-block',
-                    animation: 'quickPulseDot 1.8s ease-in-out infinite'
-                  }} />
-                  <Zap size={12} color="#fbbf24" fill="#fbbf24" />
-                  INSTANT DOORSTEP QUICK SERVICES
-                </div>
-
-                <h2 style={{
-                  margin: 0,
-                  fontSize: 'clamp(1.25rem, 2.2vw, 1.65rem)',
-                  fontWeight: 900,
-                  color: '#ffffff',
-                  letterSpacing: '-0.02em',
-                  lineHeight: 1.2
-                }}>
-                  Quick Services in {selectedCity.charAt(0).toUpperCase() + selectedCity.slice(1)}{' '}
-                  <span style={{ color: '#fbbf24' }}>at Your Doorstep</span>
-                </h2>
-                <p style={{
-                  margin: '0.28rem 0 0',
-                  fontSize: '0.84rem',
-                  color: '#cbd5e1',
-                  fontWeight: 500
-                }}>
-                  AC Repair, Electrician, Plumber, House Keeping, Packers &amp; Movers &amp; more — verified local pros ready to help.
-                </p>
-              </div>
-
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', flexWrap: 'wrap' }}>
-                <span style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '0.35rem',
-                  backgroundColor: 'rgba(255, 255, 255, 0.08)',
-                  border: '1px solid rgba(255, 255, 255, 0.14)',
-                  color: '#e2e8f0',
-                  padding: '0.42rem 0.78rem',
-                  borderRadius: '10px',
-                  fontSize: '0.75rem',
-                  fontWeight: 700
-                }}>
-                  <Clock size={13} color="#34d399" /> Fast Arrival
-                </span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setQuoteForm((prev) => ({ ...prev, category: 'Home Services' }));
-                    setShowQuoteModal(true);
-                  }}
-                  style={{
-                    backgroundColor: '#fbbf24',
-                    color: '#0f172a',
-                    border: 'none',
-                    borderRadius: '11px',
-                    padding: '0.58rem 1.15rem',
-                    fontSize: '0.82rem',
-                    fontWeight: 900,
-                    cursor: 'pointer',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '0.4rem',
-                    boxShadow: '0 8px 20px rgba(251, 191, 36, 0.35)'
-                  }}
-                >
-                  <Zap size={14} fill="#0f172a" /> Book Instant Service
-                </button>
-              </div>
-            </div>
-
-            {/* Auto-Scrolling Full-Bleed Visual Quick Service Cards */}
-            <div className="mc-marquee-viewport" style={{ position: 'relative', zIndex: 2 }}>
-              <div className="mc-marquee-track mc-marquee-quick" style={{ gap: '1.05rem', padding: '0.45rem 0.5rem 0.55rem' }}>
-                {[...quickServices, ...quickServices].map((svc, idx) => {
-                  const isSelected =
-                    selectedCategory !== 'All' &&
-                    (selectedCategory.toLowerCase() === svc.filterValue.toLowerCase() ||
-                      selectedCategory.toLowerCase() === svc.name.toLowerCase());
-
-                  return (
-                    <a
-                      key={`${svc.slug}-${idx}`}
-                      href={`/${selectedCity}/${svc.slug}`}
-                      onClick={(e) => {
-                        e.preventDefault();
-                        handleSelectCategory(svc.filterValue, svc.slug, true);
-                      }}
-                      className="mc-quick-card"
-                      style={{
-                        width: '220px',
-                        height: '176px',
-                        flexShrink: 0,
-                        borderRadius: '18px',
-                        border: isSelected
-                          ? '2px solid #fbbf24'
-                          : '1px solid rgba(255, 255, 255, 0.16)',
-                        backgroundColor: '#0f172a',
-                        textDecoration: 'none',
-                        color: '#ffffff',
-                        display: 'flex',
-                        flexDirection: 'column',
-                        justifyContent: 'space-between',
-                        boxShadow: isSelected
-                          ? '0 0 0 3px rgba(251, 191, 36, 0.35), 0 18px 34px -8px rgba(0, 0, 0, 0.5)'
-                          : '0 14px 28px -10px rgba(0, 0, 0, 0.45)',
-                        cursor: 'pointer'
-                      }}
-                    >
-                      {/* Full-bleed background photo */}
-                      <img
-                        src={svc.image}
-                        alt={svc.name}
-                        className="mc-quick-img"
-                        loading="eager"
-                        style={{
-                          position: 'absolute',
-                          inset: 0,
-                          width: '100%',
-                          height: '100%',
-                          objectFit: 'cover'
-                        }}
-                        onError={(e) => {
-                          e.currentTarget.style.display = 'none';
-                        }}
-                      />
-
-                      {/* Rich Cinematic Dark Gradient Overlay */}
-                      <div style={{
-                        position: 'absolute',
-                        inset: 0,
-                        background: 'linear-gradient(180deg, rgba(15, 23, 42, 0.25) 0%, rgba(15, 23, 42, 0.55) 48%, rgba(15, 23, 42, 0.94) 100%)'
-                      }} />
-
-                      {/* Top Row: Floating Badge + Bolt Icon */}
-                      <div style={{
-                        position: 'relative',
-                        zIndex: 2,
-                        padding: '0.68rem 0.72rem 0',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        gap: '0.4rem'
-                      }}>
-                        <span style={{
-                          backgroundColor: 'rgba(15, 23, 42, 0.72)',
-                          backdropFilter: 'blur(8px)',
-                          border: `1px solid ${svc.accent}88`,
-                          color: '#ffffff',
-                          fontSize: '0.67rem',
-                          fontWeight: 800,
-                          padding: '0.2rem 0.55rem',
-                          borderRadius: '999px',
-                          letterSpacing: '0.02em'
-                        }}>
-                          {svc.badge || 'Instant Service'}
-                        </span>
-
-                        <span style={{
-                          width: '26px',
-                          height: '26px',
-                          borderRadius: '50%',
-                          backgroundColor: isSelected ? '#fbbf24' : 'rgba(255, 255, 255, 0.18)',
-                          backdropFilter: 'blur(6px)',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          color: isSelected ? '#0f172a' : '#fbbf24',
-                          border: '1px solid rgba(255, 255, 255, 0.25)'
-                        }}>
-                          {isSelected ? <Check size={13} strokeWidth={3} /> : <Zap size={13} fill="currentColor" />}
-                        </span>
-                      </div>
-
-                      {/* Bottom Row: Service Name, Subtitle & Mini CTA Pill */}
-                      <div style={{
-                        position: 'relative',
-                        zIndex: 2,
-                        padding: '0 0.78rem 0.75rem'
-                      }}>
-                        <div style={{
-                          fontSize: '0.96rem',
-                          fontWeight: 900,
-                          color: '#ffffff',
-                          lineHeight: 1.2,
-                          textShadow: '0 2px 6px rgba(0, 0, 0, 0.65)',
-                          whiteSpace: 'nowrap',
-                          overflow: 'hidden',
-                          textOverflow: 'ellipsis'
-                        }}>
-                          {svc.shortName}
-                        </div>
-                        <div style={{
-                          fontSize: '0.72rem',
-                          color: '#cbd5e1',
-                          fontWeight: 600,
-                          marginTop: '0.18rem',
-                          whiteSpace: 'nowrap',
-                          overflow: 'hidden',
-                          textOverflow: 'ellipsis'
-                        }}>
-                          {svc.subtitle}
-                        </div>
-
-                        <div style={{ marginTop: '0.52rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                          <span
-                            className="mc-quick-cta"
-                            style={{
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: '0.28rem',
-                              backgroundColor: 'rgba(255, 255, 255, 0.16)',
-                              backdropFilter: 'blur(6px)',
-                              border: '1px solid rgba(255, 255, 255, 0.24)',
-                              color: '#ffffff',
-                              fontSize: '0.7rem',
-                              fontWeight: 800,
-                              padding: '0.24rem 0.62rem',
-                              borderRadius: '8px',
-                              transition: 'all 0.2s ease'
-                            }}
-                          >
-                            View Pros <ArrowRight size={11} />
-                          </span>
-                          <span style={{ fontSize: '0.67rem', fontWeight: 700, color: '#93c5fd' }}>
-                            Verified
-                          </span>
-                        </div>
-                      </div>
-                    </a>
-                  );
-                })}
-              </div>
-            </div>
-          </div>
-        </div>
+        {/* HERO ROW 3 (SPOTLIGHT): Center-Focused Quick Services Step Carousel (2s dwell + synced headline) */}
+        <QuickServicesSpotlight
+          services={quickServices}
+          selectedCity={selectedCity}
+          selectedCategory={selectedCategory}
+          onSelectService={(svc) => handleSelectCategory(svc.filterValue, svc.slug, true)}
+          onBookInstant={(svc) => {
+            setQuoteForm((prev) => ({
+              ...prev,
+              category: svc?.name || 'Home Services',
+              requirement: svc ? `Need ${svc.name} in ${selectedCity}` : prev.requirement
+            }));
+            setShowQuoteModal(true);
+          }}
+        />
       </section>
 
       {/* 4. Get Multiple Quotes Banner (Matching Reference Screenshot 2 with floating price tags) */}
@@ -1721,9 +1410,7 @@ export default function Home({
             {listings.map((item) => {
               const bgImage = item.coverImage || item.coverImageUrl || item.photos?.[0] || 'https://images.unsplash.com/photo-1497366216548-37526070297c?w=600&auto=format&fit=crop&q=80';
               const logoSrc = item.logoUrl || null;
-              const profileUrl = item.subdomain
-                ? `https://${item.subdomain}.manacity.in`
-                : `/site/${item.slug || item.id}`;
+              const profileUrl = `/site/${item.slug || item.id}`;
               const mapsUrl = item.googleMapsLink || item.googleReviewUrl || `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(item.businessName + ' ' + (item.address || 'Tirupati'))}`;
               const allTags = [...(item.services || []), ...(item.products || [])].filter(Boolean).slice(0, 3);
 
@@ -1751,15 +1438,51 @@ export default function Home({
                   }}
                 >
                   <div>
-                    {/* Card Cover Header with Real Images & Logo Overlay - Click to open business page */}
+                    {/* Card Cover Header with Full Uncropped Image & Logo Framing - Click to open business page */}
                     <div
                       onClick={() => window.open(profileUrl, '_blank')}
-                      style={{ position: 'relative', height: '175px', overflow: 'hidden', backgroundColor: '#f1f5f9', cursor: 'pointer' }}
+                      style={{
+                        position: 'relative',
+                        height: '185px',
+                        overflow: 'hidden',
+                        backgroundColor: '#f8fafc',
+                        cursor: 'pointer',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center'
+                      }}
                     >
+                      {/* Soft blurred ambient backdrop so any aspect ratio looks full without cropping foreground */}
+                      <img
+                        src={bgImage}
+                        alt=""
+                        aria-hidden="true"
+                        style={{
+                          position: 'absolute',
+                          inset: 0,
+                          width: '100%',
+                          height: '100%',
+                          objectFit: 'cover',
+                          filter: 'blur(18px) saturate(1.15)',
+                          transform: 'scale(1.12)',
+                          opacity: 0.32,
+                          pointerEvents: 'none'
+                        }}
+                      />
+                      {/* Full uncropped foreground photo / banner */}
                       <img
                         src={bgImage}
                         alt={item.businessName}
-                        style={{ width: '100%', height: '100%', objectFit: 'cover', transition: 'transform 0.3s ease' }}
+                        style={{
+                          position: 'relative',
+                          zIndex: 1,
+                          maxWidth: '100%',
+                          maxHeight: '100%',
+                          width: '100%',
+                          height: '100%',
+                          objectFit: 'contain',
+                          transition: 'transform 0.3s ease'
+                        }}
                         onError={(e) => {
                           e.currentTarget.src = 'https://images.unsplash.com/photo-1497366216548-37526070297c?w=600&auto=format&fit=crop&q=80';
                         }}
@@ -1811,8 +1534,8 @@ export default function Home({
                           position: 'absolute',
                           bottom: '0.75rem',
                           left: '0.85rem',
-                          width: '48px',
-                          height: '48px',
+                          width: '54px',
+                          height: '54px',
                           borderRadius: '12px',
                           backgroundColor: '#ffffff',
                           border: '2px solid #ffffff',
@@ -1821,12 +1544,13 @@ export default function Home({
                           display: 'flex',
                           alignItems: 'center',
                           justifyContent: 'center',
-                          padding: '2px'
+                          padding: '4px',
+                          zIndex: 2
                         }}>
                           <img
                             src={logoSrc}
                             alt="Logo"
-                            style={{ maxWidth: '100%', maxHeight: '100%', width: 'auto', height: 'auto', objectFit: 'contain' }}
+                            style={{ width: '100%', height: '100%', objectFit: 'contain' }}
                             onError={(e) => { e.currentTarget.style.display = 'none'; }}
                           />
                         </div>

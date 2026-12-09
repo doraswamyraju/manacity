@@ -128,7 +128,7 @@ exports.searchDirectoryListings = async (req, res) => {
         category: bg.category || listing?.category || loc?.category || 'General Business',
         city: safeCity,
         slug,
-        subdomain: bg.subdomain || slug,
+        subdomain: bg.subdomain || null,
         rating: rawRating,
         reviewCount: rawReviewCount,
         phone: isAllotted ? (bg.mobileNumber || bg.whatsAppNumber || loc?.phone || '9876543210') : null,

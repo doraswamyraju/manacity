@@ -12,12 +12,21 @@ struct BusinessCardView: View {
                     AsyncImage(url: url) { phase in
                         switch phase {
                         case .success(let img):
-                            img.resizable().aspectRatio(contentMode: .fill)
+                            ZStack {
+                                img.resizable()
+                                    .aspectRatio(contentMode: .fill)
+                                    .blur(radius: 14)
+                                    .opacity(0.35)
+                                img.resizable()
+                                    .aspectRatio(contentMode: .fit)
+                                    .frame(maxWidth: 260, maxHeight: 115)
+                            }
                         default:
                             defaultCoverBanner
                         }
                     }
                     .frame(width: 260, height: 115)
+                    .background(Color.white.opacity(0.95))
                     .clipped()
                 } else {
                     defaultCoverBanner
@@ -59,14 +68,17 @@ struct BusinessCardView: View {
                             AsyncImage(url: url) { phase in
                                 switch phase {
                                 case .success(let img):
-                                    img.resizable().aspectRatio(contentMode: .fill)
+                                    img.resizable()
+                                        .aspectRatio(contentMode: .fit)
+                                        .padding(4)
                                 default:
                                     initialLogoBadge
                                 }
                             }
-                            .frame(width: 52, height: 52)
-                            .clipShape(Circle())
-                            .overlay(Circle().stroke(Color.white, lineWidth: 2.5))
+                            .frame(width: 54, height: 54)
+                            .background(Color.white)
+                            .clipShape(RoundedRectangle(cornerRadius: 12))
+                            .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.white, lineWidth: 2))
                             .shadow(color: Color.black.opacity(0.15), radius: 4, y: 2)
                         } else {
                             initialLogoBadge

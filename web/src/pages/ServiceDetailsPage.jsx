@@ -557,12 +557,45 @@ export default function ServiceDetailsPage({ user }) {
                     {/* Top Ambient Highlight Strip */}
                     <div style={{ position: 'absolute', top: 0, left: 0, right: 0, height: '4px', background: isTopRated ? 'linear-gradient(90deg, #f59e0b, #fbbf24)' : 'linear-gradient(90deg, #2563eb, #60a5fa)' }} />
 
-                    {/* 1. LEFT COLUMN: THUMBNAIL LOGO WITH CATEGORY & VERIFIED BADGES */}
-                    <div style={{ position: 'relative', height: '115px', borderRadius: '12px', overflow: 'hidden', backgroundColor: '#f1f5f9', border: '1px solid #cbd5e1' }}>
+                    {/* 1. LEFT COLUMN: FULL UNCROPPED THUMBNAIL/LOGO WITH CATEGORY & VERIFIED BADGES */}
+                    <div style={{
+                      position: 'relative',
+                      height: '120px',
+                      borderRadius: '12px',
+                      overflow: 'hidden',
+                      backgroundColor: '#ffffff',
+                      border: '1px solid #cbd5e1',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center'
+                    }}>
+                      <img
+                        src={coverImage}
+                        alt=""
+                        aria-hidden="true"
+                        style={{
+                          position: 'absolute',
+                          inset: 0,
+                          width: '100%',
+                          height: '100%',
+                          objectFit: 'cover',
+                          filter: 'blur(14px)',
+                          transform: 'scale(1.12)',
+                          opacity: 0.2,
+                          pointerEvents: 'none'
+                        }}
+                      />
                       <img
                         src={coverImage}
                         alt={vendor.name}
-                        style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                        style={{
+                          position: 'relative',
+                          zIndex: 1,
+                          width: '100%',
+                          height: '100%',
+                          objectFit: 'contain',
+                          padding: '4px'
+                        }}
                       />
 
                       {/* Top-Left Category Badge */}
@@ -795,7 +828,7 @@ export default function ServiceDetailsPage({ user }) {
                       <button
                         type="button"
                         onClick={() => {
-                          const url = vendor.subdomain ? `https://${vendor.subdomain}.manacity.in` : `/site/${vendor.slug}`;
+                          const url = `/site/${vendor.slug || vendor.id}`;
                           window.open(url, '_blank');
                         }}
                         style={{

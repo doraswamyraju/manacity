@@ -28,12 +28,13 @@ struct PublicBusinessWebsiteView: View {
                 HStack(spacing: 6) {
                     if let url = fullImageUrl(business.logoUrl) {
                         AsyncImage(url: url) { img in
-                            img.resizable().aspectRatio(contentMode: .fill)
+                            img.resizable().aspectRatio(contentMode: .fit).padding(2)
                         } placeholder: {
-                            Circle().fill(Color.manaViolet.opacity(0.2))
+                            RoundedRectangle(cornerRadius: 6).fill(Color.manaViolet.opacity(0.2))
                         }
-                        .frame(width: 24, height: 24)
-                        .clipShape(Circle())
+                        .frame(width: 28, height: 28)
+                        .background(Color.white)
+                        .clipShape(RoundedRectangle(cornerRadius: 6))
                     }
                     Text(business.name)
                         .font(.system(size: 15, weight: .bold))
@@ -66,11 +67,20 @@ struct PublicBusinessWebsiteView: View {
                     ZStack(alignment: .bottomLeading) {
                         if let url = fullImageUrl(business.coverImage) {
                             AsyncImage(url: url) { img in
-                                img.resizable().aspectRatio(contentMode: .fill)
+                                ZStack {
+                                    img.resizable()
+                                        .aspectRatio(contentMode: .fill)
+                                        .blur(radius: 16)
+                                        .opacity(0.38)
+                                    img.resizable()
+                                        .aspectRatio(contentMode: .fit)
+                                        .frame(maxWidth: .infinity, maxHeight: 190)
+                                }
                             } placeholder: {
                                 LinearGradient(colors: [.manaViolet, .blue], startPoint: .topLeading, endPoint: .bottomTrailing)
                             }
-                            .frame(height: 180)
+                            .frame(height: 190)
+                            .background(Color.white.opacity(0.95))
                             .clipped()
                         } else {
                             LinearGradient(colors: [.manaViolet, .blue], startPoint: .topLeading, endPoint: .bottomTrailing)

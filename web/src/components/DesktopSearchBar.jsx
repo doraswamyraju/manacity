@@ -570,7 +570,7 @@ export default function DesktopSearchBar({ selectedCity = 'tirupati', customStyl
                           onClick={(e) => {
                             e.stopPropagation();
                             setShowSuggestions(false);
-                            const url = item.subdomain ? `https://${item.subdomain}.manacity.in` : `/site/${item.slug || 'rajugari-ventures'}`;
+                            const url = `/site/${item.slug || item.id || 'rajugari-ventures'}`;
                             window.open(url, '_blank');
                           }}
                           style={{ display: 'inline-flex', alignItems: 'center', gap: '0.25rem', backgroundColor: '#f8fafc', color: '#475569', border: '1px solid #cbd5e1', padding: '0.25rem 0.6rem', borderRadius: '8px', fontSize: '0.72rem', fontWeight: 700, cursor: 'pointer', marginLeft: 'auto' }}

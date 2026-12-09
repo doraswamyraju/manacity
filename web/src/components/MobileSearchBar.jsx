@@ -295,7 +295,7 @@ export default function MobileSearchBar({ selectedCity = 'tirupati' }) {
                   key={`b-${idx}`}
                   onClick={() => {
                     setShowSuggestions(false);
-                    const url = item.subdomain ? `https://${item.subdomain}.manacity.in` : `/site/${item.slug || 'rajugari-ventures'}`;
+                    const url = `/site/${item.slug || item.id || 'rajugari-ventures'}`;
                     window.open(url, '_blank');
                   }}
                   style={{

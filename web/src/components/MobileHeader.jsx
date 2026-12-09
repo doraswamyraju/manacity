@@ -2,8 +2,10 @@ import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import MobileSearchBar from './MobileSearchBar';
 import CityWaitlistModal from './CityWaitlistModal';
+import LocationPermissionBanner, { detectUserLocation } from './LocationPermissionBanner';
 import {
   MapPin,
+  Navigation,
   Heart,
   Bell,
   User,
@@ -21,6 +23,19 @@ import {
 export default function MobileHeader({ user, selectedCity = 'tirupati', onCityChange, onCategorySelect }) {
   const navigate = useNavigate();
   const [waitlistModalCity, setWaitlistModalCity] = useState(null);
+  const [isDetectingLoc, setIsDetectingLoc] = useState(false);
+
+  const handleManualDetect = async () => {
+    setIsDetectingLoc(true);
+    try {
+      const loc = await detectUserLocation();
+      if (loc?.cityId === 'tirupati' && onCityChange) onCityChange('tirupati');
+    } catch (err) {
+      alert(err.message);
+    } finally {
+      setIsDetectingLoc(false);
+    }
+  };
 
   const cities = [
     { id: 'tirupati', name: 'Tirupati' },
@@ -111,6 +126,25 @@ export default function MobileHeader({ user, selectedCity = 'tirupati', onCityCh
             >
               {cities.map(c => <option key={c.id} value={c.id} style={{ backgroundColor: '#fff', color: '#0f172a' }}>{c.name}</option>)}
             </select>
+            <button
+              type="button"
+              onClick={handleManualDetect}
+              disabled={isDetectingLoc}
+              title="Detect my current location"
+              style={{
+                background: 'none',
+                border: 'none',
+                borderLeft: '1px solid #cbd5e1',
+                padding: '0 0 0 0.25rem',
+                marginLeft: '0.1rem',
+                cursor: 'pointer',
+                display: 'inline-flex',
+                alignItems: 'center',
+                color: '#2563eb'
+              }}
+            >
+              <Navigation size={11} />
+            </button>
           </div>
         </div>
 
@@ -201,6 +235,12 @@ export default function MobileHeader({ user, selectedCity = 'tirupati', onCityCh
           </a>
         ))}
       </div>
+
+      <LocationPermissionBanner
+        onLocationDetected={(loc) => {
+          if (loc?.cityId === 'tirupati' && onCityChange) onCityChange('tirupati');
+        }}
+      />
 
       <CityWaitlistModal
         isOpen={!!waitlistModalCity}
