@@ -19,7 +19,7 @@ import {
   MoreHorizontal
 } from 'lucide-react';
 
-export default function Header({ user, selectedCity = 'tirupati', onCityChange, showHeaderSearch = true }) {
+export default function Header({ user, selectedCity = 'tirupati', onCityChange, onCategorySelect }) {
   const navigate = useNavigate();
 
   // Responsive device check hook
@@ -44,15 +44,15 @@ export default function Header({ user, selectedCity = 'tirupati', onCityChange, 
   ];
 
   const topHeaderCategories = [
-    { name: 'Restaurants', icon: Utensils, color: '#ef4444' },
-    { name: 'Doctors', icon: Cross, color: '#0ea5e9' },
-    { name: 'Real Estate', icon: HomeIcon, color: '#f43f5e' },
-    { name: 'Travel', icon: Plane, color: '#3b82f6' },
-    { name: 'Education', icon: GraduationCap, color: '#10b981' },
-    { name: 'Repairs', icon: Wrench, color: '#f59e0b' },
-    { name: 'Beauty', icon: Scissors, color: '#ec4899' },
-    { name: 'Automotive', icon: Car, color: '#8b5cf6' },
-    { name: 'More', icon: MoreHorizontal, color: '#64748b' }
+    { name: 'Corporate Trainers', slug: 'corporate-soft-skills-trainers', icon: GraduationCap, color: '#2563eb' },
+    { name: 'Restaurants', slug: 'restaurants', icon: Utensils, color: '#ef4444' },
+    { name: 'Doctors', slug: 'doctors', icon: Cross, color: '#0ea5e9' },
+    { name: 'Real Estate', slug: 'real-estate', icon: HomeIcon, color: '#f43f5e' },
+    { name: 'Travel', slug: 'travel', icon: Plane, color: '#3b82f6' },
+    { name: 'Repairs', slug: 'repairs', icon: Wrench, color: '#f59e0b' },
+    { name: 'Beauty', slug: 'beauty', icon: Scissors, color: '#ec4899' },
+    { name: 'Automotive', slug: 'automotive', icon: Car, color: '#8b5cf6' },
+    { name: 'More', slug: 'all', icon: MoreHorizontal, color: '#64748b' }
   ];
 
   const handleCitySelect = (e) => {
@@ -70,7 +70,14 @@ export default function Header({ user, selectedCity = 'tirupati', onCityChange, 
 
   // If viewing on a Mobile Device (Width <= 768px), render dedicated MobileHeader
   if (isMobile) {
-    return <MobileHeader user={user} selectedCity={selectedCity} onCityChange={onCityChange} showHeaderSearch={showHeaderSearch} />;
+    return (
+      <MobileHeader
+        user={user}
+        selectedCity={selectedCity}
+        onCityChange={onCityChange}
+        onCategorySelect={onCategorySelect}
+      />
+    );
   }
 
   // DESKTOP VIEW (Width > 768px) - Pristine 1-Row Layout
@@ -160,14 +167,10 @@ export default function Header({ user, selectedCity = 'tirupati', onCityChange, 
           </div>
         </div>
 
-        {/* Center: Desktop SearchBar Component - Revealed when scrolling past hero */}
+        {/* Center: Permanent Desktop SearchBar Component */}
         <div style={{
           flex: 1,
-          maxWidth: '560px',
-          opacity: showHeaderSearch ? 1 : 0,
-          transform: showHeaderSearch ? 'translateY(0)' : 'translateY(-10px)',
-          pointerEvents: showHeaderSearch ? 'auto' : 'none',
-          transition: 'all 0.3s cubic-bezier(0.16, 1, 0.3, 1)'
+          maxWidth: '580px'
         }}>
           <DesktopSearchBar selectedCity={selectedCity} />
         </div>
@@ -248,9 +251,17 @@ export default function Header({ user, selectedCity = 'tirupati', onCityChange, 
         whiteSpace: 'nowrap'
       }}>
         {topHeaderCategories.map((cat, i) => (
-          <div
+          <a
             key={i}
-            onClick={() => navigate('/')}
+            href={cat.slug === 'all' ? '/' : `/${selectedCity}/${cat.slug}`}
+            onClick={(e) => {
+              e.preventDefault();
+              if (onCategorySelect) {
+                onCategorySelect(cat.slug === 'all' ? 'All' : cat.name, cat.slug);
+              } else {
+                navigate(cat.slug === 'all' ? '/' : `/${selectedCity}/${cat.slug}`);
+              }
+            }}
             style={{
               display: 'flex',
               alignItems: 'center',
@@ -261,6 +272,7 @@ export default function Header({ user, selectedCity = 'tirupati', onCityChange, 
               cursor: 'pointer',
               padding: '0.2rem 0.5rem',
               borderRadius: '6px',
+              textDecoration: 'none',
               transition: 'color 0.15s'
             }}
             onMouseEnter={(e) => e.currentTarget.style.color = '#2563eb'}
@@ -268,7 +280,7 @@ export default function Header({ user, selectedCity = 'tirupati', onCityChange, 
           >
             <cat.icon size={15} color={cat.color} />
             <span>{cat.name}</span>
-          </div>
+          </a>
         ))}
       </div>
     </header>

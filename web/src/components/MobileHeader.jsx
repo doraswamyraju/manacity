@@ -18,7 +18,7 @@ import {
   MoreHorizontal
 } from 'lucide-react';
 
-export default function MobileHeader({ user, selectedCity = 'tirupati', onCityChange, showHeaderSearch = true }) {
+export default function MobileHeader({ user, selectedCity = 'tirupati', onCityChange, onCategorySelect }) {
   const navigate = useNavigate();
   const [waitlistModalCity, setWaitlistModalCity] = useState(null);
 
@@ -32,15 +32,15 @@ export default function MobileHeader({ user, selectedCity = 'tirupati', onCityCh
   ];
 
   const topHeaderCategories = [
-    { name: 'Restaurants', icon: Utensils, color: '#ef4444' },
-    { name: 'Doctors', icon: Cross, color: '#0ea5e9' },
-    { name: 'Real Estate', icon: HomeIcon, color: '#f43f5e' },
-    { name: 'Travel', icon: Plane, color: '#3b82f6' },
-    { name: 'Education', icon: GraduationCap, color: '#10b981' },
-    { name: 'Repairs', icon: Wrench, color: '#f59e0b' },
-    { name: 'Beauty', icon: Scissors, color: '#ec4899' },
-    { name: 'Automotive', icon: Car, color: '#8b5cf6' },
-    { name: 'More', icon: MoreHorizontal, color: '#64748b' }
+    { name: 'Corporate Trainers', slug: 'corporate-soft-skills-trainers', icon: GraduationCap, color: '#2563eb' },
+    { name: 'Restaurants', slug: 'restaurants', icon: Utensils, color: '#ef4444' },
+    { name: 'Doctors', slug: 'doctors', icon: Cross, color: '#0ea5e9' },
+    { name: 'Real Estate', slug: 'real-estate', icon: HomeIcon, color: '#f43f5e' },
+    { name: 'Travel', slug: 'travel', icon: Plane, color: '#3b82f6' },
+    { name: 'Repairs', slug: 'repairs', icon: Wrench, color: '#f59e0b' },
+    { name: 'Beauty', slug: 'beauty', icon: Scissors, color: '#ec4899' },
+    { name: 'Automotive', slug: 'automotive', icon: Car, color: '#8b5cf6' },
+    { name: 'More', slug: 'all', icon: MoreHorizontal, color: '#64748b' }
   ];
 
   const handleCitySelect = (e) => {
@@ -57,7 +57,16 @@ export default function MobileHeader({ user, selectedCity = 'tirupati', onCityCh
   };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', backgroundColor: '#ffffff', borderBottom: '1px solid #e2e8f0' }}>
+    <header style={{
+      display: 'flex',
+      flexDirection: 'column',
+      backgroundColor: '#ffffff',
+      borderBottom: '1px solid #e2e8f0',
+      position: 'sticky',
+      top: 0,
+      zIndex: 100,
+      boxShadow: '0 4px 16px rgba(0,0,0,0.05)'
+    }}>
       
       {/* Row 1: Brand & Top Actions */}
       <div style={{
@@ -147,12 +156,10 @@ export default function MobileHeader({ user, selectedCity = 'tirupati', onCityCh
         </div>
       </div>
 
-      {/* Row 2: Full Width Mobile SearchBar (Visible when scrolled past hero or on deep pages) */}
-      {showHeaderSearch && (
-        <div style={{ padding: '0.45rem 0.85rem', backgroundColor: '#ffffff', borderTop: '1px solid #f8fafc' }}>
-          <MobileSearchBar selectedCity={selectedCity} />
-        </div>
-      )}
+      {/* Row 2: Permanent Full Width Mobile SearchBar */}
+      <div style={{ padding: '0.45rem 0.85rem', backgroundColor: '#ffffff', borderTop: '1px solid #f8fafc' }}>
+        <MobileSearchBar selectedCity={selectedCity} />
+      </div>
 
       {/* Row 3: Horizontal Touch Category Bar */}
       <div style={{
@@ -166,9 +173,17 @@ export default function MobileHeader({ user, selectedCity = 'tirupati', onCityCh
         borderTop: '1px solid #f1f5f9'
       }}>
         {topHeaderCategories.map((cat, i) => (
-          <div
+          <a
             key={i}
-            onClick={() => navigate('/')}
+            href={cat.slug === 'all' ? '/' : `/${selectedCity}/${cat.slug}`}
+            onClick={(e) => {
+              e.preventDefault();
+              if (onCategorySelect) {
+                onCategorySelect(cat.slug === 'all' ? 'All' : cat.name, cat.slug);
+              } else {
+                navigate(cat.slug === 'all' ? '/' : `/${selectedCity}/${cat.slug}`);
+              }
+            }}
             style={{
               display: 'flex',
               alignItems: 'center',
@@ -177,12 +192,13 @@ export default function MobileHeader({ user, selectedCity = 'tirupati', onCityCh
               fontWeight: 700,
               color: '#475569',
               cursor: 'pointer',
-              flexShrink: 0
+              flexShrink: 0,
+              textDecoration: 'none'
             }}
           >
             <cat.icon size={13} color={cat.color} />
             <span>{cat.name}</span>
-          </div>
+          </a>
         ))}
       </div>
 
@@ -191,6 +207,6 @@ export default function MobileHeader({ user, selectedCity = 'tirupati', onCityCh
         onClose={() => setWaitlistModalCity(null)}
         selectedCity={waitlistModalCity}
       />
-    </div>
+    </header>
   );
 }

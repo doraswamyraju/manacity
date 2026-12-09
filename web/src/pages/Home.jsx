@@ -1,7 +1,7 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
+import { useParams, useNavigate } from 'react-router-dom';
 import axios from 'axios';
 import Header from '../components/Header';
-import DesktopSearchBar from '../components/DesktopSearchBar';
 import ClaimBusinessModal from '../components/ClaimBusinessModal';
 import UnonboardedEnquiryModal from '../components/UnonboardedEnquiryModal';
 import PhoneCollectionModal from '../components/PhoneCollectionModal';
@@ -49,14 +49,141 @@ export default function Home({
   onNavigateToSuperAdmin,
   user
 }) {
-  const [selectedCity, setSelectedCity] = useState('tirupati');
-  const [selectedCategory, setSelectedCategory] = useState('All');
-  const [listings, setListings] = useState([]);
-  const [loading, setLoading] = useState(false);
+  const { city: routeCity, category: routeCategory } = useParams();
+  const navigate = useNavigate();
 
-  // Dynamic header search state based on hero search visibility
-  const [showHeaderSearch, setShowHeaderSearch] = useState(false);
-  const heroSearchRef = useRef(null);
+  const heroCategories = useMemo(() => [
+    {
+      name: 'Corporate & Soft Skills Trainers',
+      shortName: 'Corporate Trainers',
+      slug: 'corporate-soft-skills-trainers',
+      filterValue: 'Corporate & Soft Skills Trainers',
+      subtitle: 'Soft Skills, AI & Leadership',
+      image: 'https://images.unsplash.com/photo-1552664730-d307ca884978?w=320&auto=format&fit=crop&q=80',
+      accent: '#2563eb'
+    },
+    {
+      name: 'Open Plots & Real Estate',
+      shortName: 'Open Plots',
+      slug: 'real-estate',
+      filterValue: 'Real Estate',
+      subtitle: 'Plots, Villas & Agents',
+      image: 'https://images.unsplash.com/photo-1500382017468-9049fed747ef?w=320&auto=format&fit=crop&q=80',
+      accent: '#9333ea'
+    },
+    {
+      name: 'Digital Marketing',
+      shortName: 'Digital Marketing',
+      slug: 'digital-marketing',
+      filterValue: 'Digital Marketing',
+      subtitle: 'SEO, Ads & Branding',
+      image: 'https://images.unsplash.com/photo-1460925895917-afdab827c52f?w=320&auto=format&fit=crop&q=80',
+      accent: '#0ea5e9'
+    },
+    {
+      name: 'CA & Tax Consultants',
+      shortName: 'CA & Tax',
+      slug: 'auditor-ca-tax-consultant',
+      filterValue: 'Auditor / CA / Tax Consultant',
+      subtitle: 'GST, ITR & Audit',
+      image: 'https://images.unsplash.com/photo-1554224155-6726b3ff858f?w=320&auto=format&fit=crop&q=80',
+      accent: '#059669'
+    },
+    {
+      name: 'Doctors & Clinics',
+      shortName: 'Doctors',
+      slug: 'doctors',
+      filterValue: 'Clinics & Health',
+      subtitle: 'Hospitals & Specialists',
+      image: 'https://images.unsplash.com/photo-1576091160550-2173dba999ef?w=320&auto=format&fit=crop&q=80',
+      accent: '#0284c7'
+    },
+    {
+      name: 'Restaurants & Cafes',
+      shortName: 'Restaurants',
+      slug: 'restaurants',
+      filterValue: 'Restaurants',
+      subtitle: 'Dining & Local Food',
+      image: 'https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?w=320&auto=format&fit=crop&q=80',
+      accent: '#f97316'
+    },
+    {
+      name: 'Hotels & Lodging',
+      shortName: 'Hotels',
+      slug: 'hotels',
+      filterValue: 'Hotels & Lodging',
+      subtitle: 'Stays & Resorts',
+      image: 'https://images.unsplash.com/photo-1566073771259-6a8506099945?w=320&auto=format&fit=crop&q=80',
+      accent: '#0d9488'
+    },
+    {
+      name: 'Travel & Cabs',
+      shortName: 'Travel & Cabs',
+      slug: 'travel',
+      filterValue: 'Travel',
+      subtitle: 'Taxis & Tour Packages',
+      image: 'https://images.unsplash.com/photo-1449965408869-eaa3f722e40d?w=320&auto=format&fit=crop&q=80',
+      accent: '#3b82f6'
+    },
+    {
+      name: 'Home Services',
+      shortName: 'Home Services',
+      slug: 'home-services',
+      filterValue: 'Home Services',
+      subtitle: 'AC, Plumber & Electrical',
+      image: 'https://images.unsplash.com/photo-1581578731548-c64695cc6952?w=320&auto=format&fit=crop&q=80',
+      accent: '#16a34a'
+    },
+    {
+      name: 'Education & Coaching',
+      shortName: 'Education',
+      slug: 'education',
+      filterValue: 'Education',
+      subtitle: 'Schools & Institutes',
+      image: 'https://images.unsplash.com/photo-1523050854058-8df90110c9f1?w=320&auto=format&fit=crop&q=80',
+      accent: '#d97706'
+    },
+    {
+      name: 'Beauty & Spa',
+      shortName: 'Beauty & Spa',
+      slug: 'beauty',
+      filterValue: 'Beauty',
+      subtitle: 'Salons & Wellness',
+      image: 'https://images.unsplash.com/photo-1560066984-138dadb4c035?w=320&auto=format&fit=crop&q=80',
+      accent: '#ec4899'
+    },
+    {
+      name: 'Automotive',
+      shortName: 'Automotive',
+      slug: 'automotive',
+      filterValue: 'Automotive',
+      subtitle: 'Car, Bike & Service',
+      image: 'https://images.unsplash.com/photo-1486262715619-67b85e0b08d3?w=320&auto=format&fit=crop&q=80',
+      accent: '#4f46e5'
+    }
+  ], []);
+
+  const resolveCategoryFromSlug = (slugOrName) => {
+    if (!slugOrName || slugOrName.toLowerCase() === 'all') return 'All';
+    const lowered = slugOrName.toLowerCase();
+    const matched = heroCategories.find(
+      (c) =>
+        c.slug.toLowerCase() === lowered ||
+        c.name.toLowerCase() === lowered ||
+        c.shortName.toLowerCase() === lowered ||
+        c.filterValue.toLowerCase() === lowered
+    );
+    return matched ? matched.filterValue : decodeURIComponent(slugOrName).replace(/-/g, ' ');
+  };
+
+  const [selectedCity, setSelectedCity] = useState(
+    routeCity && routeCity.toLowerCase() === 'tirupati' ? routeCity.toLowerCase() : 'tirupati'
+  );
+  const [selectedCategory, setSelectedCategory] = useState(() => resolveCategoryFromSlug(routeCategory));
+  const [listings, setListings] = useState([]);
+  const [popularBusinesses, setPopularBusinesses] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const [popularLoading, setPopularLoading] = useState(false);
 
   // Waitlist modal state for city lock
   const [waitlistModalCity, setWaitlistModalCity] = useState(null);
@@ -89,21 +216,30 @@ export default function Home({
     document.body.setAttribute('data-theme', 'light');
   }, []);
 
-  // IntersectionObserver to show header search only when scrolled past hero search bar
+  // Sync selectedCategory when route params change (e.g. /:city/:category)
   useEffect(() => {
-    const target = heroSearchRef.current;
-    if (!target) return;
+    if (routeCategory) {
+      setSelectedCategory(resolveCategoryFromSlug(routeCategory));
+    }
+  }, [routeCategory]);
 
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        setShowHeaderSearch(!entry.isIntersecting);
-      },
-      { threshold: 0.1 }
-    );
+  // Fetch Popular Businesses independently so the Hero Row 2 stays populated while filtering
+  const fetchPopularBusinesses = async () => {
+    setPopularLoading(true);
+    try {
+      const res = await axios.get(`/api/phase1/directory/${selectedCity}/all?category=All`);
+      setPopularBusinesses(res.data?.listings || []);
+    } catch (err) {
+      console.error('Error fetching popular businesses:', err);
+      setPopularBusinesses([]);
+    } finally {
+      setPopularLoading(false);
+    }
+  };
 
-    observer.observe(target);
-    return () => observer.disconnect();
-  }, []);
+  useEffect(() => {
+    fetchPopularBusinesses();
+  }, [selectedCity]);
 
   // Fetch verified directory listings strictly live from database for Tirupati
   const fetchListings = async () => {
@@ -124,6 +260,22 @@ export default function Home({
   useEffect(() => {
     fetchListings();
   }, [selectedCity, selectedCategory]);
+
+  const handleSelectCategory = (categoryFilterValue, slug, shouldScroll = true) => {
+    const resolved = categoryFilterValue || 'All';
+    setSelectedCategory(resolved);
+    if (resolved === 'All') {
+      navigate('/', { replace: false });
+    } else if (slug) {
+      navigate(`/${selectedCity}/${slug}`, { replace: false });
+    }
+    if (shouldScroll) {
+      setTimeout(() => {
+        const el = document.getElementById('trending-section');
+        if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 60);
+    }
+  };
 
   // City selection handler with Tirupati Region Lock
   const handleCityChange = (city) => {
@@ -229,361 +381,568 @@ export default function Home({
     }
   };
 
-  // Quick popular search pills matching reference image
-  const popularKeywords = [
-    'AC Repair',
-    'Restaurants',
-    'Doctors',
+  // Filter tabs for Trending / Category Companies section
+  const trendingTabs = [
+    'All',
+    'Corporate & Soft Skills Trainers',
     'Real Estate',
-    'Hotels',
-    'Electricians',
-    'Beauty Spa',
-    'Cabs'
+    'Digital Marketing',
+    'Restaurants',
+    'Clinics & Health',
+    'Home Services',
+    'Travel'
   ];
 
-  // 9 Primary Category Tiles matching reference image exactly
-  const categoryTiles = [
-    { name: 'Restaurants', subtitle: 'Food & Cafes', icon: Utensils, color: '#f97316', bg: '#fff7ed' },
-    { name: 'Doctors', subtitle: 'Clinics & Hospitals', icon: Heart, color: '#0284c7', bg: '#f0f9ff' },
-    { name: 'Home Services', subtitle: 'AC, Electrician, Plumber', icon: Wrench, color: '#16a34a', bg: '#f0fdf4' },
-    { name: 'Real Estate', subtitle: 'Buy, Rent & Agents', icon: HomeIcon, color: '#9333ea', bg: '#faf5ff' },
-    { name: 'Travel', subtitle: 'Flights, Hotels, Cabs', icon: Plane, color: '#2563eb', bg: '#eff6ff' },
-    { name: 'Education', subtitle: 'Schools, Colleges', icon: GraduationCap, color: '#d97706', bg: '#fffbeb' },
-    { name: 'Beauty', subtitle: 'Salons & Spa', icon: Scissors, color: '#ec4899', bg: '#fdf2f8' },
-    { name: 'Automotive', subtitle: 'Car, Bike, Service', icon: Car, color: '#4f46e5', bg: '#eef2ff' },
-    { name: 'More', subtitle: 'All Categories', icon: MoreHorizontal, color: '#64748b', bg: '#f8fafc' }
-  ];
+  // Ensure smooth infinite marquee track even when DB has a small number of businesses
+  const popularMarqueeHalf = useMemo(() => {
+    if (!popularBusinesses || popularBusinesses.length === 0) return [];
+    const minCardsPerHalf = 8;
+    const repeats = Math.max(1, Math.ceil(minCardsPerHalf / popularBusinesses.length));
+    const list = [];
+    for (let i = 0; i < repeats; i++) {
+      popularBusinesses.forEach((biz) => list.push(biz));
+    }
+    return list;
+  }, [popularBusinesses]);
 
-  // Filter tabs for Trending section
-  const trendingTabs = ['All', 'Restaurants', 'Doctors', 'Home Services', 'Travel', 'Real Estate'];
+  const activeCategoryObj = useMemo(() => {
+    if (selectedCategory === 'All') return null;
+    return heroCategories.find(
+      (c) =>
+        c.filterValue.toLowerCase() === selectedCategory.toLowerCase() ||
+        c.name.toLowerCase() === selectedCategory.toLowerCase()
+    );
+  }, [selectedCategory, heroCategories]);
 
   return (
     <div style={{ width: '100%', minHeight: '100vh', backgroundColor: '#ffffff', color: '#0f172a', display: 'flex', flexDirection: 'column', fontFamily: 'Inter, system-ui, -apple-system, sans-serif' }}>
       
-      {/* 1. Global Header (Search bar appears dynamically when scrolled past hero) */}
+      {/* Smooth Infinite Auto-Scroll Marquee Styles */}
+      <style>{`
+        @keyframes heroMarqueeLeft {
+          0% { transform: translateX(0); }
+          100% { transform: translateX(-50%); }
+        }
+        @keyframes heroMarqueeRight {
+          0% { transform: translateX(-50%); }
+          100% { transform: translateX(0); }
+        }
+        .mc-marquee-viewport {
+          position: relative;
+          overflow: hidden;
+          width: 100%;
+          -webkit-mask-image: linear-gradient(to right, transparent 0%, #000 3.5%, #000 96.5%, transparent 100%);
+          mask-image: linear-gradient(to right, transparent 0%, #000 3.5%, #000 96.5%, transparent 100%);
+        }
+        .mc-marquee-track {
+          display: flex;
+          width: max-content;
+          gap: 0.9rem;
+          padding: 0.35rem 0.25rem;
+          will-change: transform;
+        }
+        .mc-marquee-categories {
+          animation: heroMarqueeLeft 38s linear infinite;
+        }
+        .mc-marquee-businesses {
+          animation: heroMarqueeRight 46s linear infinite;
+        }
+        .mc-marquee-viewport:hover .mc-marquee-track,
+        .mc-marquee-viewport:focus-within .mc-marquee-track {
+          animation-play-state: paused;
+        }
+        .mc-cat-card:hover {
+          transform: translateY(-4px);
+          box-shadow: 0 12px 24px -6px rgba(37, 99, 235, 0.2);
+          border-color: #93c5fd !important;
+        }
+        .mc-biz-card:hover {
+          transform: translateY(-3px);
+          box-shadow: 0 12px 24px -6px rgba(15, 23, 42, 0.14);
+          border-color: #93c5fd !important;
+        }
+        @media (prefers-reduced-motion: reduce) {
+          .mc-marquee-categories,
+          .mc-marquee-businesses {
+            animation: none;
+          }
+          .mc-marquee-viewport {
+            overflow-x: auto;
+            -webkit-mask-image: none;
+            mask-image: none;
+          }
+        }
+      `}</style>
+
+      {/* 1. Global Header (Permanent Search Bar in Header) */}
       <Header
         user={user}
         selectedCity={selectedCity}
         onCityChange={handleCityChange}
-        showHeaderSearch={showHeaderSearch}
+        onCategorySelect={(catName, catSlug) => {
+          const resolved = resolveCategoryFromSlug(catSlug || catName);
+          handleSelectCategory(resolved, catSlug);
+        }}
       />
 
-      {/* 2. Hero Section - Tirupati Regional Hub with rich scenic background */}
+      {/* 2. Redesigned Hero Section: Compact Intro + Row 1 (Auto-Scrolling Categories) + Row 2 (Auto-Scrolling Popular Businesses) */}
       <section style={{
         position: 'relative',
-        background: 'linear-gradient(180deg, #e0f2fe 0%, #f0f7ff 60%, #ffffff 100%)',
-        padding: '3.5rem 1.5rem 4rem',
+        background: 'linear-gradient(180deg, #eff6ff 0%, #f8fafc 55%, #ffffff 100%)',
+        padding: '1.75rem 0 2.25rem',
         borderBottom: '1px solid #e2e8f0',
-        overflow: 'visible',
-        zIndex: 50
+        overflow: 'hidden',
+        zIndex: 20
       }}>
-        {/* Subtle decorative background watermarks */}
+        {/* Subtle Decorative Radial Glow */}
         <div style={{
           position: 'absolute',
-          top: 0,
-          right: 0,
-          bottom: 0,
-          width: '50%',
-          backgroundImage: 'radial-gradient(circle at 75% 30%, rgba(37,99,235,0.08) 0%, transparent 60%)',
+          top: '-80px',
+          right: '5%',
+          width: '420px',
+          height: '420px',
+          background: 'radial-gradient(circle, rgba(37,99,235,0.09) 0%, transparent 70%)',
           pointerEvents: 'none'
         }} />
 
+        {/* Top Compact Hero Heading Row */}
         <div style={{
           maxWidth: '1240px',
-          margin: '0 auto',
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))',
-          gap: '2.5rem',
+          margin: '0 auto 1.35rem',
+          padding: '0 1.5rem',
+          display: 'flex',
+          flexWrap: 'wrap',
           alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: '1rem',
           position: 'relative',
           zIndex: 1
         }}>
-          
-          {/* Left Column: Heading, Badges, Search Bar */}
           <div>
             <div style={{
               display: 'inline-flex',
               alignItems: 'center',
-              gap: '0.45rem',
+              gap: '0.4rem',
               backgroundColor: '#dbeafe',
               color: '#1d4ed8',
-              padding: '0.35rem 0.85rem',
+              padding: '0.28rem 0.75rem',
               borderRadius: '20px',
-              fontSize: '0.75rem',
+              fontSize: '0.72rem',
               fontWeight: 800,
               letterSpacing: '0.05em',
               textTransform: 'uppercase',
-              marginBottom: '1rem',
-              boxShadow: '0 2px 4px rgba(37, 99, 235, 0.08)'
+              marginBottom: '0.55rem'
             }}>
-              <Sparkles size={14} color="#2563eb" />
-              TIRUPATI'S TRUSTED LOCAL PLATFORM
+              <Sparkles size={13} color="#2563eb" />
+              TIRUPATI'S TRUSTED LOCAL HUB
             </div>
 
             <h1 style={{
-              fontSize: 'clamp(2.4rem, 5vw, 3.4rem)',
+              fontSize: 'clamp(1.65rem, 3.2vw, 2.35rem)',
               fontWeight: 900,
               lineHeight: 1.15,
               color: '#0f172a',
-              letterSpacing: '-0.03em',
-              margin: '0 0 1rem'
+              letterSpacing: '-0.025em',
+              margin: '0 0 0.4rem'
             }}>
-              Your City.<br />
-              <span style={{ color: '#2563eb', background: 'linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%)', WebkitBackgroundClip: 'text', WebkitTextFillColor: 'transparent' }}>Everything</span> You Need.
+              Your City. <span style={{ color: '#2563eb' }}>Everything</span> You Need.
             </h1>
 
-            <p style={{
-              fontSize: '1.05rem',
-              color: '#475569',
-              lineHeight: 1.55,
-              margin: '0 0 1.5rem',
-              maxWidth: '520px'
-            }}>
-              Discover trusted local businesses, services, places and offers around you in <strong>Tirupati</strong>.
-            </p>
-
-            {/* 4 Trust Badges */}
-            <div style={{
-              display: 'flex',
-              flexWrap: 'wrap',
-              gap: '0.75rem 1.25rem',
-              marginBottom: '2rem'
-            }}>
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.8rem', fontWeight: 700, color: '#16a34a' }}>
-                <CheckCircle size={15} /> Verified Businesses
+            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '0.6rem 1.15rem' }}>
+              <span style={{ fontSize: '0.88rem', color: '#475569', fontWeight: 500 }}>
+                Pick a category to explore verified companies in <strong style={{ textTransform: 'capitalize', color: '#0f172a' }}>{selectedCity}</strong>
               </span>
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.8rem', fontWeight: 700, color: '#d97706' }}>
-                <Star size={15} fill="#d97706" /> Real Customer Reviews
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem', fontSize: '0.76rem', fontWeight: 700, color: '#16a34a' }}>
+                <CheckCircle size={13} /> Verified Businesses
               </span>
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.8rem', fontWeight: 700, color: '#dc2626' }}>
-                <ShieldCheck size={15} /> Best Price Quotes
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem', fontSize: '0.76rem', fontWeight: 700, color: '#d97706' }}>
+                <Star size={13} fill="#d97706" /> Real Reviews
               </span>
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.8rem', fontWeight: 700, color: '#0284c7' }}>
-                <Clock size={15} /> Instant Booking & Support
-              </span>
-            </div>
-
-            {/* Hero Main Search Box: Using the EXACT IDENTICAL DesktopSearchBar with Rainbow Glow */}
-            <div ref={heroSearchRef} style={{ position: 'relative', maxWidth: '620px', zIndex: 100 }}>
-              <DesktopSearchBar
-                selectedCity={selectedCity}
-                customStyle={{ flex: '1 1 auto', width: '100%', maxWidth: '100%' }}
-              />
-
-              {/* Popular Search Pills */}
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginTop: '1.25rem', flexWrap: 'wrap' }}>
-                <span style={{ fontSize: '0.8rem', fontWeight: 700, color: '#64748b' }}>Popular:</span>
-                {popularKeywords.map((word) => (
-                  <button
-                    key={word}
-                    type="button"
-                    onClick={() => {
-                      const targetSlug = word.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
-                      window.location.href = `/${selectedCity}/service/${targetSlug}`;
-                    }}
-                    style={{
-                      backgroundColor: '#ffffff',
-                      color: '#475569',
-                      border: '1px solid #cbd5e1',
-                      borderRadius: '16px',
-                      padding: '0.35rem 0.8rem',
-                      fontSize: '0.78rem',
-                      fontWeight: 600,
-                      cursor: 'pointer',
-                      transition: 'all 0.15s',
-                      boxShadow: '0 1px 3px rgba(0,0,0,0.04)'
-                    }}
-                    onMouseEnter={(e) => { e.currentTarget.style.backgroundColor = '#eff6ff'; e.currentTarget.style.borderColor = '#2563eb'; e.currentTarget.style.color = '#1d4ed8'; }}
-                    onMouseLeave={(e) => { e.currentTarget.style.backgroundColor = '#ffffff'; e.currentTarget.style.borderColor = '#cbd5e1'; e.currentTarget.style.color = '#475569'; }}
-                  >
-                    {word}
-                  </button>
-                ))}
-              </div>
             </div>
           </div>
 
-          {/* Right Column: Reference Visual Collage (Tirupati Temple + Floating Badges) */}
-          <div style={{ position: 'relative', display: 'flex', justifyContent: 'center' }}>
-            <div style={{
-              position: 'relative',
-              width: '100%',
-              maxWidth: '460px',
-              height: '420px',
-              borderRadius: '24px',
-              overflow: 'hidden',
-              boxShadow: '0 25px 50px -12px rgba(15, 23, 42, 0.25)',
-              border: '4px solid #ffffff'
-            }}>
-              {/* High-res Tirupati Gopuram image */}
-              <img
-                src="https://images.unsplash.com/photo-1609766857041-ed402ea8069a?w=1000&auto=format&fit=crop&q=80"
-                alt="Tirupati City & Temples"
-                style={{ width: '100%', height: '100%', objectFit: 'cover' }}
-              />
-              <div style={{
-                position: 'absolute',
-                top: 0,
-                left: 0,
-                right: 0,
-                bottom: 0,
-                background: 'linear-gradient(180deg, rgba(0,0,0,0.1) 0%, rgba(0,0,0,0.7) 100%)'
-              }} />
-
-              {/* Callout Handwriting Text Note */}
-              <div style={{
-                position: 'absolute',
-                top: '1.25rem',
-                left: '1.25rem',
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              onClick={() => setShowQuoteModal(true)}
+              style={{
+                backgroundColor: '#2563eb',
                 color: '#ffffff',
-                textShadow: '0 2px 4px rgba(0,0,0,0.8)',
+                border: 'none',
+                borderRadius: '12px',
+                padding: '0.68rem 1.25rem',
                 fontSize: '0.85rem',
                 fontWeight: 800,
-                lineHeight: 1.3,
-                fontStyle: 'italic'
-              }}>
-                Explore • Shop • Eat<br />
-                Travel • Get Services<br />
-                in Tirupati! ♡
-              </div>
-
-              {/* Top Verified Floating Badge */}
-              <div style={{
-                position: 'absolute',
-                top: '1.25rem',
-                right: '1.25rem',
-                backgroundColor: 'rgba(255, 255, 255, 0.95)',
-                backdropFilter: 'blur(8px)',
-                borderRadius: '16px',
-                padding: '0.65rem 1rem',
-                display: 'flex',
+                cursor: 'pointer',
+                display: 'inline-flex',
                 alignItems: 'center',
-                gap: '0.6rem',
-                boxShadow: '0 10px 20px rgba(0,0,0,0.2)'
-              }}>
-                <div style={{ backgroundColor: '#eff6ff', borderRadius: '50%', width: '36px', height: '36px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                  <ShieldCheck size={22} color="#2563eb" />
-                </div>
-                <div>
-                  <div style={{ fontSize: '0.92rem', fontWeight: 900, color: '#0f172a' }}>5,000+</div>
-                  <div style={{ fontSize: '0.72rem', color: '#64748b', fontWeight: 700 }}>Verified Businesses</div>
-                </div>
-              </div>
+                gap: '0.45rem',
+                boxShadow: '0 8px 18px rgba(37, 99, 235, 0.25)'
+              }}
+            >
+              Get Free Quotes
+              <ArrowRight size={15} />
+            </button>
+          </div>
+        </div>
 
-              {/* Bottom Card: Our Tirupati Community */}
-              <div style={{
-                position: 'absolute',
-                bottom: '1.25rem',
-                left: '1.25rem',
-                right: '1.25rem',
-                backgroundColor: 'rgba(255, 255, 255, 0.95)',
-                backdropFilter: 'blur(10px)',
-                borderRadius: '18px',
-                padding: '1rem 1.25rem',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                boxShadow: '0 10px 25px rgba(0,0,0,0.15)'
-              }}>
-                <div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', color: '#2563eb', fontSize: '0.94rem', fontWeight: 900 }}>
-                    Our Tirupati <Heart size={16} fill="#ef4444" color="#ef4444" />
-                  </div>
-                  <div style={{ fontSize: '0.76rem', color: '#475569', fontWeight: 600 }}>
-                    Our Businesses • Our Community
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const el = document.getElementById('trending-section');
-                    if (el) el.scrollIntoView({ behavior: 'smooth' });
-                  }}
-                  style={{
-                    backgroundColor: '#2563eb',
-                    color: '#ffffff',
-                    border: 'none',
-                    borderRadius: '10px',
-                    padding: '0.55rem 1.1rem',
-                    fontSize: '0.82rem',
-                    fontWeight: 800,
-                    cursor: 'pointer'
-                  }}
-                >
-                  Explore Now
-                </button>
-              </div>
+        {/* HERO ROW 1: Auto-Scrolling Category Small Image Cards */}
+        <div style={{ maxWidth: '1360px', margin: '0 auto 1.35rem', position: 'relative', zIndex: 1 }}>
+          <div style={{
+            maxWidth: '1240px',
+            margin: '0 auto 0.55rem',
+            padding: '0 1.5rem',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '0.75rem'
+          }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+              <span style={{ fontSize: '0.82rem', fontWeight: 900, color: '#0f172a', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                Explore Categories
+              </span>
+              <span style={{ fontSize: '0.74rem', color: '#64748b', fontWeight: 600 }}>
+                • Click any category to view companies
+              </span>
+            </div>
+            {selectedCategory !== 'All' && (
+              <button
+                type="button"
+                onClick={() => handleSelectCategory('All', null, false)}
+                style={{
+                  backgroundColor: '#eff6ff',
+                  color: '#2563eb',
+                  border: '1px solid #bfdbfe',
+                  borderRadius: '16px',
+                  padding: '0.22rem 0.7rem',
+                  fontSize: '0.74rem',
+                  fontWeight: 700,
+                  cursor: 'pointer'
+                }}
+              >
+                Showing: {activeCategoryObj?.shortName || selectedCategory} ✕
+              </button>
+            )}
+          </div>
+
+          <div className="mc-marquee-viewport">
+            <div className="mc-marquee-track mc-marquee-categories">
+              {[...heroCategories, ...heroCategories].map((cat, idx) => {
+                const isSelected =
+                  selectedCategory !== 'All' &&
+                  (selectedCategory.toLowerCase() === cat.filterValue.toLowerCase() ||
+                    selectedCategory.toLowerCase() === cat.name.toLowerCase());
+
+                return (
+                  <a
+                    key={`${cat.slug}-${idx}`}
+                    href={`/${selectedCity}/${cat.slug}`}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      handleSelectCategory(cat.filterValue, cat.slug, true);
+                    }}
+                    className="mc-cat-card"
+                    style={{
+                      width: '148px',
+                      flexShrink: 0,
+                      backgroundColor: isSelected ? '#eff6ff' : '#ffffff',
+                      border: isSelected ? `2px solid ${cat.accent}` : '1px solid #e2e8f0',
+                      borderRadius: '16px',
+                      padding: '0.5rem',
+                      textDecoration: 'none',
+                      color: '#0f172a',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      alignItems: 'center',
+                      textAlign: 'center',
+                      gap: '0.45rem',
+                      boxShadow: isSelected
+                        ? `0 10px 22px -6px ${cat.accent}35`
+                        : '0 3px 10px rgba(15, 23, 42, 0.04)',
+                      transition: 'transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease',
+                      cursor: 'pointer'
+                    }}
+                  >
+                    <div style={{
+                      width: '100%',
+                      height: '74px',
+                      borderRadius: '11px',
+                      overflow: 'hidden',
+                      backgroundColor: '#f1f5f9',
+                      position: 'relative'
+                    }}>
+                      <img
+                        src={cat.image}
+                        alt={cat.name}
+                        loading="eager"
+                        style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+                        onError={(e) => {
+                          e.currentTarget.style.display = 'none';
+                        }}
+                      />
+                      {isSelected && (
+                        <span style={{
+                          position: 'absolute',
+                          top: '5px',
+                          right: '5px',
+                          backgroundColor: cat.accent,
+                          color: '#ffffff',
+                          borderRadius: '999px',
+                          width: '18px',
+                          height: '18px',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center'
+                        }}>
+                          <Check size={11} strokeWidth={3} />
+                        </span>
+                      )}
+                    </div>
+                    <div style={{ width: '100%', padding: '0 0.15rem 0.1rem' }}>
+                      <div style={{
+                        fontSize: '0.8rem',
+                        fontWeight: 800,
+                        color: isSelected ? cat.accent : '#0f172a',
+                        whiteSpace: 'nowrap',
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis'
+                      }}>
+                        {cat.shortName}
+                      </div>
+                      <div style={{
+                        fontSize: '0.68rem',
+                        color: '#64748b',
+                        fontWeight: 600,
+                        whiteSpace: 'nowrap',
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                        marginTop: '0.1rem'
+                      }}>
+                        {cat.subtitle}
+                      </div>
+                    </div>
+                  </a>
+                );
+              })}
             </div>
           </div>
         </div>
-      </section>
 
-      {/* 3. Category Tiles Grid (Matching Reference Screenshot 2) */}
-      <section style={{ maxWidth: '1240px', margin: '0 auto', padding: '3.5rem 1.5rem 2rem', width: '100%', boxSizing: 'border-box' }}>
-        <div style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(115px, 1fr))',
-          gap: '1.15rem',
-          textAlign: 'center'
-        }}>
-          {categoryTiles.map((cat, idx) => (
-            <div
-              key={idx}
+        {/* HERO ROW 2: Auto-Scrolling Popular Businesses */}
+        <div style={{ maxWidth: '1360px', margin: '0 auto', position: 'relative', zIndex: 1 }}>
+          <div style={{
+            maxWidth: '1240px',
+            margin: '0 auto 0.55rem',
+            padding: '0 1.5rem',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '0.75rem'
+          }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+              <Flame size={16} color="#f97316" fill="#f97316" />
+              <span style={{ fontSize: '0.82rem', fontWeight: 900, color: '#0f172a', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                Popular Businesses in {selectedCity.charAt(0).toUpperCase() + selectedCity.slice(1)}
+              </span>
+            </div>
+            <button
+              type="button"
               onClick={() => {
-                if (cat.name === 'More') {
-                  setSelectedCategory('All');
-                } else {
-                  setSelectedCategory(cat.name);
-                }
                 const el = document.getElementById('trending-section');
                 if (el) el.scrollIntoView({ behavior: 'smooth' });
               }}
               style={{
-                backgroundColor: '#ffffff',
-                border: '1px solid #e2e8f0',
-                borderRadius: '18px',
-                padding: '1.35rem 0.6rem 1.1rem',
+                background: 'none',
+                border: 'none',
+                color: '#2563eb',
+                fontSize: '0.78rem',
+                fontWeight: 800,
                 cursor: 'pointer',
-                display: 'flex',
-                flexDirection: 'column',
+                display: 'inline-flex',
                 alignItems: 'center',
-                justifyContent: 'center',
-                gap: '0.75rem',
-                transition: 'all 0.25s cubic-bezier(0.16, 1, 0.3, 1)',
-                boxShadow: '0 4px 10px rgba(0,0,0,0.03)'
-              }}
-              onMouseEnter={(e) => {
-                e.currentTarget.style.transform = 'translateY(-6px)';
-                e.currentTarget.style.borderColor = cat.color;
-                e.currentTarget.style.boxShadow = `0 14px 28px -6px ${cat.color}25`;
-              }}
-              onMouseLeave={(e) => {
-                e.currentTarget.style.transform = 'translateY(0)';
-                e.currentTarget.style.borderColor = '#e2e8f0';
-                e.currentTarget.style.boxShadow = '0 4px 10px rgba(0,0,0,0.03)';
+                gap: '0.2rem'
               }}
             >
+              View All <ChevronRight size={14} />
+            </button>
+          </div>
+
+          {popularLoading ? (
+            <div style={{ maxWidth: '1240px', margin: '0 auto', padding: '0 1.5rem', display: 'flex', gap: '0.9rem', overflow: 'hidden' }}>
+              {[1, 2, 3, 4].map((skeleton) => (
+                <div
+                  key={skeleton}
+                  style={{
+                    width: '275px',
+                    height: '84px',
+                    borderRadius: '16px',
+                    backgroundColor: '#f1f5f9',
+                    border: '1px solid #e2e8f0',
+                    flexShrink: 0
+                  }}
+                />
+              ))}
+            </div>
+          ) : popularMarqueeHalf.length === 0 ? (
+            <div style={{ maxWidth: '1240px', margin: '0 auto', padding: '0 1.5rem' }}>
               <div style={{
-                width: '56px',
-                height: '56px',
-                borderRadius: '50%',
-                backgroundColor: cat.bg,
+                backgroundColor: '#ffffff',
+                border: '1px dashed #cbd5e1',
+                borderRadius: '16px',
+                padding: '1rem 1.25rem',
                 display: 'flex',
                 alignItems: 'center',
-                justifyContent: 'center',
-                color: cat.color,
-                transition: 'transform 0.2s'
+                justifyContent: 'space-between',
+                flexWrap: 'wrap',
+                gap: '0.75rem'
               }}>
-                <cat.icon size={28} />
-              </div>
-              <div>
-                <div style={{ fontSize: '0.9rem', fontWeight: 800, color: '#0f172a' }}>{cat.name}</div>
-                <div style={{ fontSize: '0.7rem', color: '#64748b', marginTop: '0.2rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '105px' }}>
-                  {cat.subtitle}
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
+                  <Building2 size={20} color="#2563eb" />
+                  <span style={{ fontSize: '0.86rem', color: '#475569', fontWeight: 600 }}>
+                    Featured verified businesses in Tirupati will auto-scroll here as they onboard.
+                  </span>
                 </div>
+                <button
+                  type="button"
+                  onClick={() => (onNavigateToRegister ? onNavigateToRegister() : navigate('/register'))}
+                  style={{
+                    backgroundColor: '#eff6ff',
+                    color: '#2563eb',
+                    border: '1px solid #bfdbfe',
+                    borderRadius: '10px',
+                    padding: '0.45rem 0.9rem',
+                    fontSize: '0.78rem',
+                    fontWeight: 800,
+                    cursor: 'pointer'
+                  }}
+                >
+                  List Your Business
+                </button>
               </div>
             </div>
-          ))}
+          ) : (
+            <div className="mc-marquee-viewport">
+              <div className="mc-marquee-track mc-marquee-businesses">
+                {[...popularMarqueeHalf, ...popularMarqueeHalf].map((biz, idx) => {
+                  const thumb =
+                    biz.logoUrl ||
+                    biz.coverImage ||
+                    biz.coverImageUrl ||
+                    biz.photos?.[0] ||
+                    'https://images.unsplash.com/photo-1497366216548-37526070297c?w=240&auto=format&fit=crop&q=80';
+                  const profileUrl = biz.subdomain
+                    ? `https://${biz.subdomain}.manacity.in`
+                    : `/site/${biz.slug || biz.id}`;
+
+                  return (
+                    <a
+                      key={`${biz.id}-${idx}`}
+                      href={profileUrl}
+                      target={biz.subdomain ? '_blank' : '_self'}
+                      rel={biz.subdomain ? 'noreferrer' : undefined}
+                      className="mc-biz-card"
+                      style={{
+                        width: '280px',
+                        flexShrink: 0,
+                        backgroundColor: '#ffffff',
+                        border: '1px solid #e2e8f0',
+                        borderRadius: '16px',
+                        padding: '0.7rem 0.85rem',
+                        textDecoration: 'none',
+                        color: '#0f172a',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '0.75rem',
+                        boxShadow: '0 3px 10px rgba(15, 23, 42, 0.04)',
+                        transition: 'transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease'
+                      }}
+                    >
+                      <div style={{
+                        width: '56px',
+                        height: '56px',
+                        borderRadius: '12px',
+                        overflow: 'hidden',
+                        backgroundColor: '#f8fafc',
+                        border: '1px solid #e2e8f0',
+                        flexShrink: 0,
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center'
+                      }}>
+                        <img
+                          src={thumb}
+                          alt={biz.businessName}
+                          style={{
+                            width: '100%',
+                            height: '100%',
+                            objectFit: biz.logoUrl ? 'contain' : 'cover',
+                            padding: biz.logoUrl ? '3px' : '0'
+                          }}
+                          onError={(e) => {
+                            e.currentTarget.src =
+                              'https://images.unsplash.com/photo-1497366216548-37526070297c?w=240&auto=format&fit=crop&q=80';
+                          }}
+                        />
+                      </div>
+
+                      <div style={{ minWidth: 0, flex: 1 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.3rem' }}>
+                          <span style={{
+                            fontSize: '0.86rem',
+                            fontWeight: 800,
+                            color: '#0f172a',
+                            whiteSpace: 'nowrap',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis'
+                          }}>
+                            {biz.businessName}
+                          </span>
+                          <ShieldCheck size={14} color="#16a34a" style={{ flexShrink: 0 }} />
+                        </div>
+
+                        <div style={{
+                          fontSize: '0.72rem',
+                          color: '#2563eb',
+                          fontWeight: 700,
+                          whiteSpace: 'nowrap',
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          marginTop: '0.15rem'
+                        }}>
+                          {biz.category || 'Verified Business'}
+                        </div>
+
+                        <div style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '0.5rem',
+                          marginTop: '0.28rem',
+                          fontSize: '0.72rem',
+                          color: '#64748b',
+                          fontWeight: 600
+                        }}>
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.2rem', color: '#d97706', fontWeight: 800 }}>
+                            <Star size={11} fill="#d97706" /> {biz.rating || 4.9}
+                          </span>
+                          <span style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '0.2rem',
+                            whiteSpace: 'nowrap',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis'
+                          }}>
+                            <MapPin size={11} color="#94a3b8" style={{ flexShrink: 0 }} />
+                            {biz.city || 'Tirupati'}
+                          </span>
+                        </div>
+                      </div>
+                    </a>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </div>
       </section>
 
@@ -709,14 +1068,18 @@ export default function Home({
       <section id="trending-section" style={{ maxWidth: '1240px', margin: '0 auto', padding: '2rem 1.5rem 4rem', width: '100%', boxSizing: 'border-box' }}>
         <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '1rem', marginBottom: '1.75rem' }}>
           <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
               <h2 style={{ fontSize: '1.9rem', fontWeight: 900, color: '#0f172a', margin: 0 }}>
-                Trending in Tirupati
+                {selectedCategory === 'All'
+                  ? `Trending in ${selectedCity.charAt(0).toUpperCase() + selectedCity.slice(1)}`
+                  : `${activeCategoryObj?.name || selectedCategory} in ${selectedCity.charAt(0).toUpperCase() + selectedCity.slice(1)}`}
               </h2>
               <Flame size={26} color="#f97316" fill="#f97316" />
             </div>
             <p style={{ fontSize: '0.9rem', color: '#64748b', margin: '0.35rem 0 0' }}>
-              Most popular verified businesses loved by our local community
+              {selectedCategory === 'All'
+                ? 'Most popular verified businesses loved by our local community'
+                : `Verified companies offering ${activeCategoryObj?.name || selectedCategory} in ${selectedCity.charAt(0).toUpperCase() + selectedCity.slice(1)}`}
             </p>
           </div>
 
@@ -726,7 +1089,10 @@ export default function Home({
               <button
                 key={tab}
                 type="button"
-                onClick={() => setSelectedCategory(tab)}
+                onClick={() => {
+                  const matched = heroCategories.find((c) => c.filterValue === tab);
+                  handleSelectCategory(tab, matched?.slug || null, false);
+                }}
                 style={{
                   backgroundColor: selectedCategory === tab ? '#2563eb' : '#f1f5f9',
                   color: selectedCategory === tab ? '#ffffff' : '#475569',
@@ -740,7 +1106,7 @@ export default function Home({
                   whiteSpace: 'nowrap'
                 }}
               >
-                {tab}
+                {tab === 'Corporate & Soft Skills Trainers' ? 'Corporate Trainers' : tab}
               </button>
             ))}
           </div>
