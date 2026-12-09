@@ -1,4 +1,5 @@
 const { PrismaClient } = require('@prisma/client');
+const bcrypt = require('bcryptjs');
 const prisma = new PrismaClient();
 
 // 1. Retrieve system analytics and platform health metrics
@@ -122,33 +123,80 @@ exports.updateUserRole = async (req, res) => {
 // 4. Fetch all Business Groups / Listings Moderation
 exports.getBusinesses = async (req, res) => {
   try {
-    const rawBusinesses = await prisma.businessGroup.findMany({
-      include: {
-        owner: {
-          select: { id: true, name: true, email: true, role: true }
+    const [rawBusinesses, heldLeadGroups, pendingClaims] = await Promise.all([
+      prisma.businessGroup.findMany({
+        include: {
+          owner: {
+            select: { id: true, name: true, email: true, role: true }
+          },
+          directoryListing: {
+            select: { id: true, slug: true, city: true, category: true, viewCount: true, callClicks: true, whatsAppClicks: true }
+          },
+          subscriptions: {
+            where: { status: 'ACTIVE' },
+            orderBy: { createdAt: 'desc' }
+          },
+          _count: {
+            select: { locations: true, leads: true }
+          }
         },
-        subscriptions: {
-          where: { status: 'ACTIVE' },
-          orderBy: { createdAt: 'desc' }
-        },
-        _count: {
-          select: { locations: true }
-        }
-      },
-      orderBy: { createdAt: 'desc' }
-    });
+        orderBy: { createdAt: 'desc' }
+      }),
+      prisma.lead.findMany({
+        where: { heldForClaim: true },
+        select: { businessGroupId: true }
+      }).catch(() => []),
+      prisma.businessClaimRequest.findMany({
+        where: { status: 'PENDING' },
+        select: { id: true, businessGroupId: true, googlePlaceId: true }
+      }).catch(() => [])
+    ]);
 
-    const businesses = rawBusinesses.map(b => ({
-      ...b,
-      status: b.status || 'LIVE',
-      hasAdvancedBuilder: Boolean(b.subscriptions?.[0]?.hasAdvancedBuilder),
-      builderPlan: b.subscriptions?.[0]?.advancedBuilderPlan || null
-    }));
+    const heldCounts = {};
+    for (const l of heldLeadGroups) {
+      heldCounts[l.businessGroupId] = (heldCounts[l.businessGroupId] || 0) + 1;
+    }
+
+    const businesses = rawBusinesses.map(b => {
+      const hasPendingClaim = pendingClaims.some(
+        c => (c.businessGroupId && c.businessGroupId === b.id) || (c.googlePlaceId && b.googlePlaceId && c.googlePlaceId === b.googlePlaceId)
+      );
+      return {
+        ...b,
+        status: b.status || 'LIVE',
+        category: b.category || b.directoryListing?.category || 'General Business',
+        isAllotted: b.isAllotted !== false,
+        claimStatus: hasPendingClaim ? 'CLAIM_PENDING' : (b.claimStatus || (b.isAllotted === false ? 'UNCLAIMED' : 'CLAIMED')),
+        sourceType: b.sourceType || (b.googlePlaceId ? 'GOOGLE_PLACES' : 'ORGANIC'),
+        isPopular: Boolean(b.isPopular),
+        heldLeadsCount: heldCounts[b.id] || 0,
+        hasAdvancedBuilder: Boolean(b.subscriptions?.[0]?.hasAdvancedBuilder),
+        builderPlan: b.subscriptions?.[0]?.advancedBuilderPlan || null
+      };
+    });
 
     res.json({ status: 'success', businesses });
   } catch (error) {
     console.error('Fetch businesses detailed error:', error?.message || error, error?.stack);
     res.status(500).json({ error: 'Failed to fetch business directory.', details: error?.message || String(error) });
+  }
+};
+
+// 4a-extra. Toggle Popular Business Flag (for Hero Row 2)
+exports.toggleBusinessPopular = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { isPopular } = req.body;
+
+    const updated = await prisma.businessGroup.update({
+      where: { id },
+      data: { isPopular: Boolean(isPopular) }
+    });
+
+    res.json({ status: 'success', business: updated });
+  } catch (error) {
+    console.error('Toggle business popular error:', error);
+    res.status(500).json({ error: 'Failed to update popular status.' });
   }
 };
 
@@ -251,41 +299,54 @@ exports.deleteBusiness = async (req, res) => {
   }
 };
 
-// 4d. Create New Business by Super Admin and Assign to User
+// 4d. Create New Business by Super Admin (From Scratch or Google Places, Allotted or Unallotted/Unclaimed)
 exports.createBusinessByAdmin = async (req, res) => {
   try {
     const {
       name,
       ownerId,
       ownerEmail,
+      allotNow,
+      sourceType,
       category,
       city,
+      areaLocality,
+      pinCode,
       phone,
+      whatsAppNumber,
+      email,
       address,
+      description,
       googlePlaceId,
       googleRating,
       googleReviewCount,
       googleMapsLink,
       website,
-      logoUrl
+      logoUrl,
+      coverImageUrl,
+      isPopular
     } = req.body;
 
     if (!name || !name.trim()) {
       return res.status(400).json({ error: 'Business name is required.' });
     }
 
-    let targetOwnerId = ownerId;
+    const shouldAllot = allotNow === true || Boolean(ownerId || (ownerEmail && ownerEmail.trim()));
+    let targetOwnerId = ownerId || null;
 
-    if (!targetOwnerId && ownerEmail) {
-      const existingUser = await prisma.user.findUnique({ where: { email: ownerEmail.trim().toLowerCase() } });
+    if (shouldAllot && !targetOwnerId && ownerEmail && ownerEmail.trim()) {
+      const normalizedEmail = ownerEmail.trim().toLowerCase();
+      const existingUser = await prisma.user.findUnique({ where: { email: normalizedEmail } });
       if (existingUser) {
         targetOwnerId = existingUser.id;
       } else {
+        const passwordHash = await bcrypt.hash('Password123!', 10);
         const newUser = await prisma.user.create({
           data: {
             name: name.trim() + ' Owner',
-            email: ownerEmail.trim().toLowerCase(),
-            password: 'Password123!',
+            email: normalizedEmail,
+            passwordHash,
+            phone: phone || null,
             role: 'BUSINESS_OWNER'
           }
         });
@@ -293,84 +354,134 @@ exports.createBusinessByAdmin = async (req, res) => {
       }
     }
 
+    // If unallotted, keep Super Admin as placeholder custodian while marking isAllotted: false & claimStatus: 'UNCLAIMED'
     if (!targetOwnerId) {
       targetOwnerId = req.user?.id || req.userId;
     }
+
+    const cleanCity = (city || 'tirupati').trim().toLowerCase();
+    const resolvedCategory = (category || 'General Business').trim();
+    const resolvedSource = sourceType || (googlePlaceId ? 'GOOGLE_PLACES' : 'SCRATCH');
 
     const newBusiness = await prisma.businessGroup.create({
       data: {
         name: name.trim(),
         ownerId: targetOwnerId,
-        city: city || 'Tirupati',
-        mobileNumber: phone || '',
-        whatsAppNumber: phone || '',
-        address: address || '',
-        website: website || '',
-        logoUrl: logoUrl || null,
-        googlePlaceId: googlePlaceId || null,
-        googleRating: googleRating ? parseFloat(googleRating) : 4.9,
-        googleReviewCount: googleReviewCount ? parseInt(googleReviewCount) : 45,
-        googleMapsLink: googleMapsLink || null,
+        category: resolvedCategory,
+        isAllotted: shouldAllot,
+        claimStatus: shouldAllot ? 'CLAIMED' : 'UNCLAIMED',
+        sourceType: resolvedSource,
+        isPopular: Boolean(isPopular),
+        city: cleanCity,
+        areaLocality: areaLocality ? areaLocality.trim() : null,
+        pinCode: pinCode ? pinCode.trim() : null,
+        description: description ? description.trim() : null,
+        mobileNumber: phone ? phone.trim() : '',
+        whatsAppNumber: (whatsAppNumber || phone || '').trim(),
+        email: email ? email.trim() : null,
+        address: address ? address.trim() : '',
+        website: website ? website.trim() : '',
+        logoUrl: logoUrl ? logoUrl.trim() : null,
+        coverImageUrl: coverImageUrl ? coverImageUrl.trim() : null,
+        googlePlaceId: googlePlaceId ? googlePlaceId.trim() : null,
+        googleRating: googleRating !== undefined && googleRating !== '' ? parseFloat(googleRating) : null,
+        googleReviewCount: googleReviewCount !== undefined && googleReviewCount !== '' ? parseInt(googleReviewCount, 10) : null,
+        googleMapsLink: googleMapsLink ? googleMapsLink.trim() : null,
         status: 'LIVE',
         isSetupComplete: true
       },
       include: {
         owner: { select: { id: true, name: true, email: true, role: true } },
-        _count: { select: { locations: true } }
+        _count: { select: { locations: true, leads: true } }
       }
     });
 
-    const cleanCity = (city || 'Tirupati').toLowerCase();
-    
-    // Clean and truncate slug to max 30 chars (strip SEO noise after -, |, :)
+    // Clean and deduplicate directory slug (max 30 chars)
     let primaryName = name.split(/[-|:|–]/)[0].trim();
     if (!primaryName || primaryName.length < 3) primaryName = name;
-    let cleanSlug = primaryName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
-    if (cleanSlug.length > 30) cleanSlug = cleanSlug.substring(0, 30).replace(/-+$/, '');
-    if (!cleanSlug) cleanSlug = 'business';
-    
+    let baseSlug = primaryName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
+    if (baseSlug.length > 30) baseSlug = baseSlug.substring(0, 30).replace(/-+$/, '');
+    if (!baseSlug) baseSlug = 'business';
+
+    let uniqueSlug = baseSlug;
+    let slugCounter = 1;
+    while (await prisma.directoryListing.findFirst({ where: { city: cleanCity, slug: uniqueSlug } })) {
+      slugCounter++;
+      uniqueSlug = `${baseSlug.substring(0, 26)}-${slugCounter}`;
+    }
+
     await prisma.location.create({
       data: {
-        name: name.trim() + ' Main Location',
+        name: name.trim(),
         businessGroupId: newBusiness.id,
         city: cleanCity,
-        address: address || 'Tirupati, AP',
-        phone: phone || '9876543210'
+        country: 'India',
+        address: address || `${cleanCity.charAt(0).toUpperCase() + cleanCity.slice(1)}, AP`,
+        phone: phone || '',
+        category: resolvedCategory,
+        googlePlaceId: googlePlaceId || null,
+        googleRating: googleRating !== undefined && googleRating !== '' ? parseFloat(googleRating) : null,
+        googleReviewCount: googleReviewCount !== undefined && googleReviewCount !== '' ? parseInt(googleReviewCount, 10) : null
       }
-    }).catch(() => {});
+    }).catch((err) => console.warn('Admin create location warning:', err.message));
 
-    await prisma.directoryListing.create({
+    const directoryListing = await prisma.directoryListing.create({
       data: {
         businessGroupId: newBusiness.id,
-        businessName: name.trim(),
-        slug: cleanSlug,
-        category: category || 'General Business',
         city: cleanCity,
-        address: address || 'Tirupati, AP',
-        phone: phone || '9876543210',
-        rating: googleRating ? parseFloat(googleRating) : 4.9,
-        reviewCount: googleReviewCount ? parseInt(googleReviewCount) : 45,
-        status: 'LIVE',
-        isVerified: true
+        slug: uniqueSlug,
+        category: resolvedCategory,
+        contactPhone: phone || null,
+        whatsAppNumber: whatsAppNumber || phone || null,
+        websiteUrl: website || null,
+        reviews: {
+          rating: googleRating !== undefined && googleRating !== '' ? parseFloat(googleRating) : null,
+          reviewCount: googleReviewCount !== undefined && googleReviewCount !== '' ? parseInt(googleReviewCount, 10) : 0
+        }
       }
-    }).catch(() => {});
+    }).catch((err) => {
+      console.warn('Admin create directoryListing warning:', err.message);
+      return null;
+    });
 
-    res.json({ status: 'success', business: newBusiness, message: 'Business imported and assigned successfully.' });
+    res.json({
+      status: 'success',
+      business: {
+        ...newBusiness,
+        directoryListing,
+        heldLeadsCount: 0
+      },
+      message: shouldAllot
+        ? `Business "${newBusiness.name}" created and allotted to client.`
+        : `Business "${newBusiness.name}" created as Unclaimed. Leads will be held until ownership is verified.`
+    });
   } catch (error) {
     console.error('Create business by admin error:', error);
     res.status(500).json({ error: 'Failed to create business profile.', details: error?.message });
   }
 };
 
-// 4e. Reassign Business Ownership to Another User
+// 4e. Reassign / Allot Business Ownership to Client User
 exports.reassignBusinessOwner = async (req, res) => {
   try {
     const { id } = req.params;
-    const { targetUserId, targetUserEmail } = req.body;
+    const { targetUserId, targetUserEmail, createIfNotExists = true, releaseHeldLeads = true } = req.body;
 
     let newOwnerId = targetUserId;
-    if (!newOwnerId && targetUserEmail) {
-      const u = await prisma.user.findUnique({ where: { email: targetUserEmail.trim().toLowerCase() } });
+    if (!newOwnerId && targetUserEmail && targetUserEmail.trim()) {
+      const normalizedEmail = targetUserEmail.trim().toLowerCase();
+      let u = await prisma.user.findUnique({ where: { email: normalizedEmail } });
+      if (!u && createIfNotExists) {
+        const passwordHash = await bcrypt.hash('Password123!', 10);
+        u = await prisma.user.create({
+          data: {
+            name: normalizedEmail.split('@')[0],
+            email: normalizedEmail,
+            passwordHash,
+            role: 'BUSINESS_OWNER'
+          }
+        });
+      }
       if (!u) {
         return res.status(404).json({ error: `User with email "${targetUserEmail}" not found.` });
       }
@@ -378,19 +489,40 @@ exports.reassignBusinessOwner = async (req, res) => {
     }
 
     if (!newOwnerId) {
-      return res.status(400).json({ error: 'Please select or provide a valid target user.' });
+      return res.status(400).json({ error: 'Please select or provide a valid target user email.' });
     }
 
     const updated = await prisma.businessGroup.update({
       where: { id },
-      data: { ownerId: newOwnerId },
+      data: {
+        ownerId: newOwnerId,
+        isAllotted: true,
+        claimStatus: 'CLAIMED'
+      },
       include: {
         owner: { select: { id: true, name: true, email: true, role: true } },
-        _count: { select: { locations: true } }
+        directoryListing: { select: { id: true, slug: true, city: true, category: true } },
+        _count: { select: { locations: true, leads: true } }
       }
     });
 
-    res.json({ status: 'success', business: updated, message: 'Business owner reassigned successfully.' });
+    if (releaseHeldLeads) {
+      await prisma.lead.updateMany({
+        where: { businessGroupId: id, heldForClaim: true },
+        data: { heldForClaim: false, status: 'NEW' }
+      }).catch(() => {});
+    }
+
+    res.json({
+      status: 'success',
+      business: {
+        ...updated,
+        isAllotted: true,
+        claimStatus: 'CLAIMED',
+        heldLeadsCount: releaseHeldLeads ? 0 : undefined
+      },
+      message: 'Business allotted & ownership updated successfully.'
+    });
   } catch (error) {
     console.error('Reassign business owner error:', error);
     res.status(500).json({ error: 'Failed to reassign business owner.' });

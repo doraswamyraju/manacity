@@ -101,7 +101,9 @@ exports.searchDirectoryListings = async (req, res) => {
       uniqueGroups.push(bg);
     }
 
-    const formattedListings = uniqueGroups.map(bg => {
+    const formattedListings = uniqueGroups
+      .sort((a, b) => Number(Boolean(b.isPopular)) - Number(Boolean(a.isPopular)))
+      .map(bg => {
       const listing = bg.directoryListing;
       const loc = bg.locations?.[0];
       const safeCity = (bg.city || loc?.city || cityStr).toLowerCase();
@@ -117,6 +119,9 @@ exports.searchDirectoryListings = async (req, res) => {
       const rawRating = bg.googleRating !== null && bg.googleRating !== undefined ? bg.googleRating : (listing?.rating !== null && listing?.rating !== undefined ? listing.rating : 4.9);
       const rawReviewCount = bg.googleReviewCount !== null && bg.googleReviewCount !== undefined ? bg.googleReviewCount : (listing?.reviewCount !== null && listing?.reviewCount !== undefined ? listing.reviewCount : 0);
 
+      const isAllotted = bg.isAllotted !== false;
+      const claimStatus = bg.claimStatus || (isAllotted ? 'CLAIMED' : 'UNCLAIMED');
+
       return {
         id: bg.id,
         businessName: bg.name,
@@ -126,14 +131,18 @@ exports.searchDirectoryListings = async (req, res) => {
         subdomain: bg.subdomain || slug,
         rating: rawRating,
         reviewCount: rawReviewCount,
-        phone: bg.mobileNumber || bg.whatsAppNumber || loc?.phone || '9876543210',
-        whatsApp: bg.whatsAppNumber || bg.mobileNumber || '9876543210',
+        phone: isAllotted ? (bg.mobileNumber || bg.whatsAppNumber || loc?.phone || '9876543210') : null,
+        whatsApp: isAllotted ? (bg.whatsAppNumber || bg.mobileNumber || '9876543210') : null,
         address: bg.address || loc?.address || `${safeCity.charAt(0).toUpperCase() + safeCity.slice(1)}, Andhra Pradesh`,
         websiteUrl: bg.website || (listing ? listing.websiteUrl : null),
         logoUrl: bg.logoUrl || null,
         coverImage: bg.coverImageUrl || (loc?.photos && loc.photos.length > 0 ? loc.photos[0] : null),
         coverImageUrl: bg.coverImageUrl || (loc?.photos && loc.photos.length > 0 ? loc.photos[0] : null),
-        verified: bg.isVerified !== false,
+        verified: isAllotted && bg.isVerified !== false,
+        isAllotted,
+        claimStatus,
+        isPopular: Boolean(bg.isPopular),
+        googlePlaceId: bg.googlePlaceId || null,
         isOpenNow: true,
         googleMapsLink: bg.googleMapsLink || loc?.googleMapsLink || (bg.googlePlaceId ? ('https://www.google.com/maps/place/?q=place_id:' + bg.googlePlaceId) : null),
         googleReviewUrl: bg.googleReviewUrl || (bg.googlePlaceId ? ('https://search.google.com/local/writereview?placeid=' + bg.googlePlaceId) : null),
@@ -162,6 +171,14 @@ exports.recordLeadOrClick = async (req, res) => {
       return res.status(400).json({ error: 'businessGroupId and channel are required' });
     }
 
+    // Check whether business is allotted to a client; if not, hold lead in ManaCity without dispatching to client
+    const targetBusiness = await prisma.businessGroup.findUnique({
+      where: { id: businessGroupId },
+      select: { id: true, isAllotted: true }
+    }).catch(() => null);
+
+    const isUnallotted = targetBusiness && targetBusiness.isAllotted === false;
+
     const lead = await prisma.lead.create({
       data: {
         businessGroupId,
@@ -172,7 +189,9 @@ exports.recordLeadOrClick = async (req, res) => {
         message,
         visitorLocation: visitorLocation || 'Unknown',
         viewedServices: viewedServices || [],
-        viewedProducts: viewedProducts || []
+        viewedProducts: viewedProducts || [],
+        heldForClaim: Boolean(isUnallotted),
+        status: isUnallotted ? 'HELD_UNCLAIMED' : 'NEW'
       }
     });
 
@@ -189,19 +208,43 @@ exports.recordLeadOrClick = async (req, res) => {
       });
     }
 
-    return res.status(200).json({ message: 'Lead recorded successfully', lead });
+    return res.status(200).json({
+      message: isUnallotted
+        ? 'Enquiry recorded by ManaCity. Leads are held until this business profile is claimed and verified.'
+        : 'Lead recorded successfully',
+      heldForClaim: Boolean(isUnallotted),
+      lead
+    });
   } catch (error) {
     console.error('Error recording lead:', error);
     return res.status(500).json({ error: 'Failed to record lead' });
   }
 };
 
-// Get Dashboard Leads for Business Owner
+// Get Dashboard Leads for Business Owner (strictly excludes leads held for unclaimed/unallotted profiles)
 exports.getBusinessLeads = async (req, res) => {
   try {
     const { businessGroupId } = req.params;
+    const isSuperAdmin = req.user?.role === 'SUPER_ADMIN';
+
+    const bg = await prisma.businessGroup.findUnique({
+      where: { id: businessGroupId },
+      select: { id: true, isAllotted: true }
+    }).catch(() => null);
+
+    // Never expose leads to a client if the business is not allotted yet
+    if (!isSuperAdmin && bg && bg.isAllotted === false) {
+      return res.status(200).json({
+        summary: { totalLeads: 0, callClicks: 0, whatsAppClicks: 0, totalViews: 0 },
+        leads: [],
+        unallotted: true
+      });
+    }
+
     const leads = await prisma.lead.findMany({
-      where: { businessGroupId },
+      where: isSuperAdmin
+        ? { businessGroupId }
+        : { businessGroupId, heldForClaim: { not: true } },
       orderBy: { createdAt: 'desc' }
     });
 
@@ -235,12 +278,15 @@ exports.letsTrackTelemetry = async (req, res) => {
 
     const bg = await prisma.businessGroup.findUnique({
       where: { id: businessGroupId },
-      select: { id: true, name: true, ownerId: true }
+      select: { id: true, name: true, ownerId: true, isAllotted: true }
     });
 
     if (!bg) {
       return res.status(404).json({ error: 'Business group not found' });
     }
+
+    // Do not notify client owners if the business is not allotted yet
+    const shouldNotify = bg.isAllotted !== false;
 
     // Find assigned team members for this business group
     const teamMembers = await prisma.user.findMany({
@@ -248,7 +294,9 @@ exports.letsTrackTelemetry = async (req, res) => {
       select: { id: true, email: true }
     }).catch(() => []);
 
-    const authorizedUserIds = [bg.ownerId, ...teamMembers.map(t => t.id)].filter(Boolean);
+    const authorizedUserIds = shouldNotify
+      ? [bg.ownerId, ...teamMembers.map(t => t.id)].filter(Boolean)
+      : [];
 
     const trackRecord = await prisma.letsTrackVisitor.create({
       data: {
@@ -257,7 +305,7 @@ exports.letsTrackTelemetry = async (req, res) => {
         locationCity: locationCity || 'Tirupati',
         deviceType: deviceType || 'Desktop Browser',
         pageViewed: pageViewed || 'Storefront Website',
-        notifiedOwner: true,
+        notifiedOwner: shouldNotify,
         metadata: JSON.stringify({ authorizedUserIds })
       }
     });

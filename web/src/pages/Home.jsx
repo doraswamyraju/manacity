@@ -37,7 +37,8 @@ import {
   QrCode,
   Tag,
   Compass,
-  Briefcase
+  Briefcase,
+  Zap
 } from 'lucide-react';
 
 export default function Home({
@@ -52,7 +53,7 @@ export default function Home({
   const { city: routeCity, category: routeCategory } = useParams();
   const navigate = useNavigate();
 
-  const heroCategories = useMemo(() => [
+  const defaultHeroCategories = useMemo(() => [
     {
       name: 'Corporate & Soft Skills Trainers',
       shortName: 'Corporate Trainers',
@@ -163,10 +164,225 @@ export default function Home({
     }
   ], []);
 
+  const defaultQuickServices = useMemo(() => [
+    {
+      name: 'AC Repair & Service',
+      shortName: 'AC Repair & Service',
+      slug: 'ac-repair-service',
+      filterValue: 'AC Repair & Service',
+      subtitle: 'Gas Refill, Jet Wash & Install',
+      badge: 'Most Booked',
+      image: 'https://images.unsplash.com/photo-1621905251189-08b45d6a269e?w=500&auto=format&fit=crop&q=80',
+      accent: '#38bdf8'
+    },
+    {
+      name: 'Electrician',
+      shortName: 'Electrician',
+      slug: 'electrician',
+      filterValue: 'Electrician',
+      subtitle: 'Wiring, Fans, MCB & Inverter',
+      badge: '30 Min Arrival',
+      image: 'https://images.unsplash.com/photo-1621905252507-b35492cc74b4?w=500&auto=format&fit=crop&q=80',
+      accent: '#fbbf24'
+    },
+    {
+      name: 'Plumber',
+      shortName: 'Plumber',
+      slug: 'plumber',
+      filterValue: 'Plumber',
+      subtitle: 'Leaks, Taps, Motors & Fittings',
+      badge: 'Urgent Fix',
+      image: 'https://images.unsplash.com/photo-1585704032915-c3400ca199e7?w=500&auto=format&fit=crop&q=80',
+      accent: '#38bdf8'
+    },
+    {
+      name: 'House Keeping & Deep Cleaning',
+      shortName: 'House Keeping',
+      slug: 'house-keeping-cleaning',
+      filterValue: 'House Keeping & Deep Cleaning',
+      subtitle: 'Full Home, Sofa & Bathroom',
+      badge: 'Deep Clean',
+      image: 'https://images.unsplash.com/photo-1581578731548-c64695cc6952?w=500&auto=format&fit=crop&q=80',
+      accent: '#34d399'
+    },
+    {
+      name: 'Shifting (Packers & Movers)',
+      shortName: 'Shifting & Movers',
+      slug: 'packers-and-movers',
+      filterValue: 'Shifting (Packers & Movers)',
+      subtitle: 'Home, Office & Local Shifting',
+      badge: 'Safe Shifting',
+      image: 'https://images.unsplash.com/photo-1600518464441-9154a4dea21b?w=500&auto=format&fit=crop&q=80',
+      accent: '#a78bfa'
+    },
+    {
+      name: 'Pest Control',
+      shortName: 'Pest Control',
+      slug: 'pest-control',
+      filterValue: 'Pest Control',
+      subtitle: 'Termite, Cockroach & Mosquito',
+      badge: 'Odourless',
+      image: 'https://images.unsplash.com/photo-1563453392212-326f5e854473?w=500&auto=format&fit=crop&q=80',
+      accent: '#4ade80'
+    },
+    {
+      name: 'RO & Water Purifier Service',
+      shortName: 'RO Purifier Service',
+      slug: 'ro-water-purifier-service',
+      filterValue: 'RO & Water Purifier Service',
+      subtitle: 'Filter Change, AMC & Repair',
+      badge: 'Same Day',
+      image: 'https://images.unsplash.com/photo-1548839140-29a749e1cf4d?w=500&auto=format&fit=crop&q=80',
+      accent: '#22d3ee'
+    },
+    {
+      name: 'Carpenter',
+      shortName: 'Carpenter',
+      slug: 'carpenter',
+      filterValue: 'Carpenter',
+      subtitle: 'Furniture, Doors & Locks',
+      badge: 'Skilled Pro',
+      image: 'https://images.unsplash.com/photo-1504148455328-c376907d081c?w=500&auto=format&fit=crop&q=80',
+      accent: '#f59e0b'
+    },
+    {
+      name: 'Painting & Waterproofing',
+      shortName: 'Home Painting',
+      slug: 'painting-waterproofing',
+      filterValue: 'Painting & Waterproofing',
+      subtitle: 'Interior, Exterior & Damp Fix',
+      badge: 'Free Quote',
+      image: 'https://images.unsplash.com/photo-1562259949-e8e7689d7828?w=500&auto=format&fit=crop&q=80',
+      accent: '#f472b6'
+    },
+    {
+      name: 'Washing Machine Repair',
+      shortName: 'Washing Machine',
+      slug: 'washing-machine-repair',
+      filterValue: 'Washing Machine Repair',
+      subtitle: 'Front Load, Top Load & Semi',
+      badge: 'Doorstep',
+      image: 'https://images.unsplash.com/photo-1626806787461-102c1bfaaea1?w=500&auto=format&fit=crop&q=80',
+      accent: '#818cf8'
+    },
+    {
+      name: 'Refrigerator Repair',
+      shortName: 'Fridge Repair',
+      slug: 'refrigerator-repair',
+      filterValue: 'Refrigerator Repair',
+      subtitle: 'Cooling, Gas & Compressor',
+      badge: 'All Brands',
+      image: 'https://images.unsplash.com/photo-1584568694244-14fbdf83bd30?w=500&auto=format&fit=crop&q=80',
+      accent: '#60a5fa'
+    },
+    {
+      name: 'CCTV & Security Installation',
+      shortName: 'CCTV Installation',
+      slug: 'cctv-security-installation',
+      filterValue: 'CCTV & Security Installation',
+      subtitle: 'HD Cameras, DVR & Mobile View',
+      badge: 'HD Setup',
+      image: 'https://images.unsplash.com/photo-1557597774-9d273605dfa9?w=500&auto=format&fit=crop&q=80',
+      accent: '#94a3b8'
+    },
+    {
+      name: 'Inverter & Battery Service',
+      shortName: 'Inverter & Battery',
+      slug: 'inverter-battery-service',
+      filterValue: 'Inverter & Battery Service',
+      subtitle: 'Backup Setup, Repair & Swap',
+      badge: '24/7 Power',
+      image: 'https://images.unsplash.com/photo-1509391366360-2e959784a276?w=500&auto=format&fit=crop&q=80',
+      accent: '#facc15'
+    },
+    {
+      name: 'Water Tank Cleaning',
+      shortName: 'Tank Cleaning',
+      slug: 'water-tank-cleaning',
+      filterValue: 'Water Tank Cleaning',
+      subtitle: 'Mechanized Sump & Overhead',
+      badge: 'Hygienic',
+      image: 'https://images.unsplash.com/photo-1527018601619-a508a2be00cd?w=500&auto=format&fit=crop&q=80',
+      accent: '#22d3ee'
+    },
+    {
+      name: 'Geyser & Solar Heater Repair',
+      shortName: 'Geyser & Solar',
+      slug: 'geyser-solar-heater-repair',
+      filterValue: 'Geyser & Solar Heater Repair',
+      subtitle: 'Instant Geyser & Solar Fix',
+      badge: 'Fast Fix',
+      image: 'https://images.unsplash.com/photo-1508514177221-188b1cf16e9d?w=500&auto=format&fit=crop&q=80',
+      accent: '#fb923c'
+    },
+    {
+      name: 'Doorstep Car & Bike Wash',
+      shortName: 'Car & Bike Wash',
+      slug: 'doorstep-car-bike-wash',
+      filterValue: 'Doorstep Car & Bike Wash',
+      subtitle: 'Foam Wash, Interior & Polish',
+      badge: 'At Home',
+      image: 'https://images.unsplash.com/photo-1520340356584-f9917d1eea6f?w=500&auto=format&fit=crop&q=80',
+      accent: '#fb7185'
+    }
+  ], []);
+
+  const [dbHeroCategories, setDbHeroCategories] = useState([]);
+  const [dbQuickServices, setDbQuickServices] = useState([]);
+
+  useEffect(() => {
+    axios
+      .get('/api/public/categories?heroOnly=true')
+      .then((res) => {
+        const list = res.data?.categories || [];
+        if (list.length > 0) {
+          const mainList = list.filter((c) => c.displaySection !== 'QUICK_SERVICE');
+          const quickList = list.filter((c) => c.displaySection === 'QUICK_SERVICE');
+
+          if (mainList.length > 0) {
+            setDbHeroCategories(
+              mainList.map((c) => ({
+                name: c.name,
+                shortName: c.shortName || c.name,
+                slug: c.slug,
+                filterValue: c.name,
+                subtitle: c.subtitle || (c.subcategories?.slice(0, 2).join(', ') || 'Verified Local Services'),
+                image: c.thumbnailUrl || 'https://images.unsplash.com/photo-1552664730-d307ca884978?w=320&auto=format&fit=crop&q=80',
+                accent: c.accentColor || '#2563eb'
+              }))
+            );
+          }
+
+          if (quickList.length > 0) {
+            setDbQuickServices(
+              quickList.map((c) => ({
+                name: c.name,
+                shortName: c.shortName || c.name,
+                slug: c.slug,
+                filterValue: c.name,
+                subtitle: c.subtitle || (c.subcategories?.slice(0, 2).join(', ') || 'Fast Doorstep Service'),
+                badge: c.badgeText || 'Instant Service',
+                image: c.thumbnailUrl || 'https://images.unsplash.com/photo-1581578731548-c64695cc6952?w=500&auto=format&fit=crop&q=80',
+                accent: c.accentColor || '#38bdf8'
+              }))
+            );
+          }
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  const heroCategories = dbHeroCategories.length > 0 ? dbHeroCategories : defaultHeroCategories;
+  const quickServices = dbQuickServices.length > 0 ? dbQuickServices : defaultQuickServices;
+  const allHeroSelectableCategories = useMemo(
+    () => [...heroCategories, ...quickServices],
+    [heroCategories, quickServices]
+  );
+
   const resolveCategoryFromSlug = (slugOrName) => {
     if (!slugOrName || slugOrName.toLowerCase() === 'all') return 'All';
     const lowered = slugOrName.toLowerCase();
-    const matched = heroCategories.find(
+    const matched = allHeroSelectableCategories.find(
       (c) =>
         c.slug.toLowerCase() === lowered ||
         c.name.toLowerCase() === lowered ||
@@ -301,6 +517,11 @@ export default function Home({
   };
 
   const handleCallClick = (listing) => {
+    // Do not send direct leads/calls to unallotted clients; capture & hold in ManaCity
+    if (listing.isAllotted === false) {
+      setSelectedLeadModal(listing);
+      return;
+    }
     handleEnquiryAuthGuard(async () => {
       try {
         await axios.post('/api/phase1/lead', {
@@ -313,6 +534,11 @@ export default function Home({
   };
 
   const handleWhatsAppClick = (listing) => {
+    // Do not send direct WhatsApp leads to unallotted clients; capture & hold in ManaCity
+    if (listing.isAllotted === false) {
+      setSelectedLeadModal(listing);
+      return;
+    }
     handleEnquiryAuthGuard(async () => {
       try {
         await axios.post('/api/phase1/lead', {
@@ -407,12 +633,12 @@ export default function Home({
 
   const activeCategoryObj = useMemo(() => {
     if (selectedCategory === 'All') return null;
-    return heroCategories.find(
+    return allHeroSelectableCategories.find(
       (c) =>
         c.filterValue.toLowerCase() === selectedCategory.toLowerCase() ||
         c.name.toLowerCase() === selectedCategory.toLowerCase()
     );
-  }, [selectedCategory, heroCategories]);
+  }, [selectedCategory, allHeroSelectableCategories]);
 
   return (
     <div style={{ width: '100%', minHeight: '100vh', backgroundColor: '#ffffff', color: '#0f172a', display: 'flex', flexDirection: 'column', fontFamily: 'Inter, system-ui, -apple-system, sans-serif' }}>
@@ -447,6 +673,9 @@ export default function Home({
         .mc-marquee-businesses {
           animation: heroMarqueeRight 46s linear infinite;
         }
+        .mc-marquee-quick {
+          animation: heroMarqueeLeft 44s linear infinite;
+        }
         .mc-marquee-viewport:hover .mc-marquee-track,
         .mc-marquee-viewport:focus-within .mc-marquee-track {
           animation-play-state: paused;
@@ -461,9 +690,34 @@ export default function Home({
           box-shadow: 0 12px 24px -6px rgba(15, 23, 42, 0.14);
           border-color: #93c5fd !important;
         }
+        .mc-quick-card {
+          position: relative;
+          overflow: hidden;
+          transition: transform 0.28s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.28s ease, border-color 0.28s ease;
+        }
+        .mc-quick-card:hover {
+          transform: translateY(-6px) scale(1.015);
+          box-shadow: 0 22px 38px -10px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(251, 191, 36, 0.55);
+          border-color: rgba(251, 191, 36, 0.7) !important;
+        }
+        .mc-quick-card .mc-quick-img {
+          transition: transform 0.45s cubic-bezier(0.16, 1, 0.3, 1);
+        }
+        .mc-quick-card:hover .mc-quick-img {
+          transform: scale(1.09);
+        }
+        .mc-quick-card:hover .mc-quick-cta {
+          background-color: #fbbf24 !important;
+          color: #0f172a !important;
+        }
+        @keyframes quickPulseDot {
+          0%, 100% { opacity: 1; transform: scale(1); }
+          50% { opacity: 0.45; transform: scale(1.35); }
+        }
         @media (prefers-reduced-motion: reduce) {
           .mc-marquee-categories,
-          .mc-marquee-businesses {
+          .mc-marquee-businesses,
+          .mc-marquee-quick {
             animation: none;
           }
           .mc-marquee-viewport {
@@ -944,6 +1198,306 @@ export default function Home({
             </div>
           )}
         </div>
+
+        {/* HERO ROW 3 (SPOTLIGHT): Ultra-Appealing Quick Services Auto-Scrolling Showcase */}
+        <div style={{ maxWidth: '1280px', margin: '1.65rem auto 0', padding: '0 1.25rem', position: 'relative', zIndex: 1 }}>
+          <div style={{
+            position: 'relative',
+            borderRadius: '26px',
+            background: 'linear-gradient(135deg, #0b1120 0%, #172554 52%, #1d4ed8 100%)',
+            padding: '1.5rem 0 1.65rem',
+            boxShadow: '0 24px 50px -16px rgba(15, 23, 42, 0.42)',
+            border: '1px solid rgba(147, 197, 253, 0.22)',
+            overflow: 'hidden'
+          }}>
+            {/* Ambient Spotlight Glows */}
+            <div style={{
+              position: 'absolute',
+              top: '-90px',
+              left: '-60px',
+              width: '280px',
+              height: '280px',
+              borderRadius: '50%',
+              background: 'radial-gradient(circle, rgba(251, 191, 36, 0.22) 0%, transparent 70%)',
+              pointerEvents: 'none'
+            }} />
+            <div style={{
+              position: 'absolute',
+              bottom: '-100px',
+              right: '-40px',
+              width: '320px',
+              height: '320px',
+              borderRadius: '50%',
+              background: 'radial-gradient(circle, rgba(56, 189, 248, 0.25) 0%, transparent 70%)',
+              pointerEvents: 'none'
+            }} />
+
+            {/* Quick Services Header Row */}
+            <div style={{
+              padding: '0 1.5rem 1.1rem',
+              display: 'flex',
+              flexWrap: 'wrap',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '0.85rem',
+              position: 'relative',
+              zIndex: 2
+            }}>
+              <div>
+                <div style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '0.45rem',
+                  backgroundColor: 'rgba(251, 191, 36, 0.16)',
+                  border: '1px solid rgba(251, 191, 36, 0.42)',
+                  color: '#fde68a',
+                  padding: '0.24rem 0.72rem',
+                  borderRadius: '999px',
+                  fontSize: '0.7rem',
+                  fontWeight: 800,
+                  letterSpacing: '0.06em',
+                  textTransform: 'uppercase',
+                  marginBottom: '0.45rem'
+                }}>
+                  <span style={{
+                    width: '7px',
+                    height: '7px',
+                    borderRadius: '50%',
+                    backgroundColor: '#34d399',
+                    display: 'inline-block',
+                    animation: 'quickPulseDot 1.8s ease-in-out infinite'
+                  }} />
+                  <Zap size={12} color="#fbbf24" fill="#fbbf24" />
+                  INSTANT DOORSTEP QUICK SERVICES
+                </div>
+
+                <h2 style={{
+                  margin: 0,
+                  fontSize: 'clamp(1.25rem, 2.2vw, 1.65rem)',
+                  fontWeight: 900,
+                  color: '#ffffff',
+                  letterSpacing: '-0.02em',
+                  lineHeight: 1.2
+                }}>
+                  Quick Services in {selectedCity.charAt(0).toUpperCase() + selectedCity.slice(1)}{' '}
+                  <span style={{ color: '#fbbf24' }}>at Your Doorstep</span>
+                </h2>
+                <p style={{
+                  margin: '0.28rem 0 0',
+                  fontSize: '0.84rem',
+                  color: '#cbd5e1',
+                  fontWeight: 500
+                }}>
+                  AC Repair, Electrician, Plumber, House Keeping, Packers &amp; Movers &amp; more — verified local pros ready to help.
+                </p>
+              </div>
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', flexWrap: 'wrap' }}>
+                <span style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '0.35rem',
+                  backgroundColor: 'rgba(255, 255, 255, 0.08)',
+                  border: '1px solid rgba(255, 255, 255, 0.14)',
+                  color: '#e2e8f0',
+                  padding: '0.42rem 0.78rem',
+                  borderRadius: '10px',
+                  fontSize: '0.75rem',
+                  fontWeight: 700
+                }}>
+                  <Clock size={13} color="#34d399" /> Fast Arrival
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setQuoteForm((prev) => ({ ...prev, category: 'Home Services' }));
+                    setShowQuoteModal(true);
+                  }}
+                  style={{
+                    backgroundColor: '#fbbf24',
+                    color: '#0f172a',
+                    border: 'none',
+                    borderRadius: '11px',
+                    padding: '0.58rem 1.15rem',
+                    fontSize: '0.82rem',
+                    fontWeight: 900,
+                    cursor: 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '0.4rem',
+                    boxShadow: '0 8px 20px rgba(251, 191, 36, 0.35)'
+                  }}
+                >
+                  <Zap size={14} fill="#0f172a" /> Book Instant Service
+                </button>
+              </div>
+            </div>
+
+            {/* Auto-Scrolling Full-Bleed Visual Quick Service Cards */}
+            <div className="mc-marquee-viewport" style={{ position: 'relative', zIndex: 2 }}>
+              <div className="mc-marquee-track mc-marquee-quick" style={{ gap: '1.05rem', padding: '0.45rem 0.5rem 0.55rem' }}>
+                {[...quickServices, ...quickServices].map((svc, idx) => {
+                  const isSelected =
+                    selectedCategory !== 'All' &&
+                    (selectedCategory.toLowerCase() === svc.filterValue.toLowerCase() ||
+                      selectedCategory.toLowerCase() === svc.name.toLowerCase());
+
+                  return (
+                    <a
+                      key={`${svc.slug}-${idx}`}
+                      href={`/${selectedCity}/${svc.slug}`}
+                      onClick={(e) => {
+                        e.preventDefault();
+                        handleSelectCategory(svc.filterValue, svc.slug, true);
+                      }}
+                      className="mc-quick-card"
+                      style={{
+                        width: '220px',
+                        height: '176px',
+                        flexShrink: 0,
+                        borderRadius: '18px',
+                        border: isSelected
+                          ? '2px solid #fbbf24'
+                          : '1px solid rgba(255, 255, 255, 0.16)',
+                        backgroundColor: '#0f172a',
+                        textDecoration: 'none',
+                        color: '#ffffff',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        justifyContent: 'space-between',
+                        boxShadow: isSelected
+                          ? '0 0 0 3px rgba(251, 191, 36, 0.35), 0 18px 34px -8px rgba(0, 0, 0, 0.5)'
+                          : '0 14px 28px -10px rgba(0, 0, 0, 0.45)',
+                        cursor: 'pointer'
+                      }}
+                    >
+                      {/* Full-bleed background photo */}
+                      <img
+                        src={svc.image}
+                        alt={svc.name}
+                        className="mc-quick-img"
+                        loading="eager"
+                        style={{
+                          position: 'absolute',
+                          inset: 0,
+                          width: '100%',
+                          height: '100%',
+                          objectFit: 'cover'
+                        }}
+                        onError={(e) => {
+                          e.currentTarget.style.display = 'none';
+                        }}
+                      />
+
+                      {/* Rich Cinematic Dark Gradient Overlay */}
+                      <div style={{
+                        position: 'absolute',
+                        inset: 0,
+                        background: 'linear-gradient(180deg, rgba(15, 23, 42, 0.25) 0%, rgba(15, 23, 42, 0.55) 48%, rgba(15, 23, 42, 0.94) 100%)'
+                      }} />
+
+                      {/* Top Row: Floating Badge + Bolt Icon */}
+                      <div style={{
+                        position: 'relative',
+                        zIndex: 2,
+                        padding: '0.68rem 0.72rem 0',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: '0.4rem'
+                      }}>
+                        <span style={{
+                          backgroundColor: 'rgba(15, 23, 42, 0.72)',
+                          backdropFilter: 'blur(8px)',
+                          border: `1px solid ${svc.accent}88`,
+                          color: '#ffffff',
+                          fontSize: '0.67rem',
+                          fontWeight: 800,
+                          padding: '0.2rem 0.55rem',
+                          borderRadius: '999px',
+                          letterSpacing: '0.02em'
+                        }}>
+                          {svc.badge || 'Instant Service'}
+                        </span>
+
+                        <span style={{
+                          width: '26px',
+                          height: '26px',
+                          borderRadius: '50%',
+                          backgroundColor: isSelected ? '#fbbf24' : 'rgba(255, 255, 255, 0.18)',
+                          backdropFilter: 'blur(6px)',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          color: isSelected ? '#0f172a' : '#fbbf24',
+                          border: '1px solid rgba(255, 255, 255, 0.25)'
+                        }}>
+                          {isSelected ? <Check size={13} strokeWidth={3} /> : <Zap size={13} fill="currentColor" />}
+                        </span>
+                      </div>
+
+                      {/* Bottom Row: Service Name, Subtitle & Mini CTA Pill */}
+                      <div style={{
+                        position: 'relative',
+                        zIndex: 2,
+                        padding: '0 0.78rem 0.75rem'
+                      }}>
+                        <div style={{
+                          fontSize: '0.96rem',
+                          fontWeight: 900,
+                          color: '#ffffff',
+                          lineHeight: 1.2,
+                          textShadow: '0 2px 6px rgba(0, 0, 0, 0.65)',
+                          whiteSpace: 'nowrap',
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis'
+                        }}>
+                          {svc.shortName}
+                        </div>
+                        <div style={{
+                          fontSize: '0.72rem',
+                          color: '#cbd5e1',
+                          fontWeight: 600,
+                          marginTop: '0.18rem',
+                          whiteSpace: 'nowrap',
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis'
+                        }}>
+                          {svc.subtitle}
+                        </div>
+
+                        <div style={{ marginTop: '0.52rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                          <span
+                            className="mc-quick-cta"
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '0.28rem',
+                              backgroundColor: 'rgba(255, 255, 255, 0.16)',
+                              backdropFilter: 'blur(6px)',
+                              border: '1px solid rgba(255, 255, 255, 0.24)',
+                              color: '#ffffff',
+                              fontSize: '0.7rem',
+                              fontWeight: 800,
+                              padding: '0.24rem 0.62rem',
+                              borderRadius: '8px',
+                              transition: 'all 0.2s ease'
+                            }}
+                          >
+                            View Pros <ArrowRight size={11} />
+                          </span>
+                          <span style={{ fontSize: '0.67rem', fontWeight: 700, color: '#93c5fd' }}>
+                            Verified
+                          </span>
+                        </div>
+                      </div>
+                    </a>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        </div>
       </section>
 
       {/* 4. Get Multiple Quotes Banner (Matching Reference Screenshot 2 with floating price tags) */}
@@ -1211,12 +1765,12 @@ export default function Home({
                         }}
                       />
                       
-                      {/* Verified Badge */}
+                      {/* Verified / Unclaimed Badge */}
                       <div style={{
                         position: 'absolute',
                         top: '0.75rem',
                         left: '0.75rem',
-                        backgroundColor: '#16a34a',
+                        backgroundColor: item.isAllotted === false ? '#d97706' : '#16a34a',
                         color: '#ffffff',
                         fontSize: '0.72rem',
                         fontWeight: 800,
@@ -1227,7 +1781,7 @@ export default function Home({
                         gap: '0.3rem',
                         boxShadow: '0 2px 6px rgba(0,0,0,0.15)'
                       }}>
-                        <ShieldCheck size={12} /> Verified
+                        <ShieldCheck size={12} /> {item.isAllotted === false ? 'Unclaimed' : 'Verified'}
                       </div>
 
                       {/* Favorite Button */}
@@ -1365,49 +1919,104 @@ export default function Home({
 
                   {/* Actions */}
                   <div style={{ padding: '1rem 1.25rem', borderTop: '1px solid #f1f5f9', display: 'flex', gap: '0.6rem' }}>
-                    <button
-                      type="button"
-                      onClick={() => handleCallClick(item)}
-                      style={{
-                        flex: 1,
-                        backgroundColor: '#0284c7',
-                        color: '#ffffff',
-                        border: 'none',
-                        borderRadius: '10px',
-                        padding: '0.6rem',
-                        fontSize: '0.82rem',
-                        fontWeight: 700,
-                        cursor: 'pointer',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        gap: '0.35rem'
-                      }}
-                    >
-                      <Phone size={14} /> Call
-                    </button>
+                    {item.isAllotted === false ? (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => setSelectedLeadModal(item)}
+                          style={{
+                            flex: 1,
+                            backgroundColor: '#2563eb',
+                            color: '#ffffff',
+                            border: 'none',
+                            borderRadius: '10px',
+                            padding: '0.6rem',
+                            fontSize: '0.8rem',
+                            fontWeight: 700,
+                            cursor: 'pointer',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            gap: '0.35rem'
+                          }}
+                        >
+                          <Send size={13} /> Enquire
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setClaimModalInfo({
+                              businessGroupId: item.id,
+                              googlePlaceId: item.googlePlaceId || '',
+                              name: item.businessName
+                            })
+                          }
+                          style={{
+                            flex: 1,
+                            backgroundColor: '#fffbeb',
+                            color: '#b45309',
+                            border: '1px solid #fcd34d',
+                            borderRadius: '10px',
+                            padding: '0.6rem',
+                            fontSize: '0.8rem',
+                            fontWeight: 800,
+                            cursor: 'pointer',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            gap: '0.35rem'
+                          }}
+                        >
+                          <ShieldCheck size={13} /> Claim Profile
+                        </button>
+                      </>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => handleCallClick(item)}
+                          style={{
+                            flex: 1,
+                            backgroundColor: '#0284c7',
+                            color: '#ffffff',
+                            border: 'none',
+                            borderRadius: '10px',
+                            padding: '0.6rem',
+                            fontSize: '0.82rem',
+                            fontWeight: 700,
+                            cursor: 'pointer',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            gap: '0.35rem'
+                          }}
+                        >
+                          <Phone size={14} /> Call
+                        </button>
 
-                    <button
-                      type="button"
-                      onClick={() => handleWhatsAppClick(item)}
-                      style={{
-                        flex: 1,
-                        backgroundColor: '#16a34a',
-                        color: '#ffffff',
-                        border: 'none',
-                        borderRadius: '10px',
-                        padding: '0.6rem',
-                        fontSize: '0.82rem',
-                        fontWeight: 700,
-                        cursor: 'pointer',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        gap: '0.35rem'
-                      }}
-                    >
-                      <MessageSquare size={14} /> WhatsApp
-                    </button>
+                        <button
+                          type="button"
+                          onClick={() => handleWhatsAppClick(item)}
+                          style={{
+                            flex: 1,
+                            backgroundColor: '#16a34a',
+                            color: '#ffffff',
+                            border: 'none',
+                            borderRadius: '10px',
+                            padding: '0.6rem',
+                            fontSize: '0.82rem',
+                            fontWeight: 700,
+                            cursor: 'pointer',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            gap: '0.35rem'
+                          }}
+                        >
+                          <MessageSquare size={14} /> WhatsApp
+                        </button>
+                      </>
+                    )}
 
                     <button
                       type="button"

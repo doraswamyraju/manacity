@@ -56,6 +56,11 @@ model BusinessGroup {
   updatedAt       DateTime @updatedAt
 
   status          String   @default("LIVE") // LIVE, DISABLED, PENDING
+  category        String?
+  isAllotted      Boolean  @default(true)     // false when created by Super Admin before allotting to client
+  claimStatus     String   @default("CLAIMED") // UNCLAIMED, CLAIM_PENDING, CLAIMED
+  sourceType      String   @default("ORGANIC") // SCRATCH, GOOGLE_PLACES, ORGANIC
+  isPopular       Boolean  @default(false)
 
   // Wizard Onboarding progress tracking
   setupStep       Int      @default(1) // Current step (1-6)
@@ -592,7 +597,8 @@ model Lead {
   message         String?
 
   // LMS Innovations
-  status          String        @default("NEW") // "NEW", "CONTACTED", "PROPOSAL_SENT", "CONVERTED", "LOST"
+  status          String        @default("NEW") // "NEW", "CONTACTED", "PROPOSAL_SENT", "CONVERTED", "LOST", "HELD_UNCLAIMED"
+  heldForClaim    Boolean       @default(false) // true when target business is unallotted/unclaimed
   priority        String        @default("MEDIUM") // "LOW", "MEDIUM", "HIGH"
   saleAmount      Float?
   saleNotes       String?
@@ -819,23 +825,27 @@ model ReferralProgramConfig {
 }
 
 model BusinessClaimRequest {
-  id              String   @id @default(auto()) @map("_id") @db.ObjectId
-  googlePlaceId   String
+  id              String    @id @default(auto()) @map("_id") @db.ObjectId
+  googlePlaceId   String?
   businessName    String
-  applicantUserId String?  @db.ObjectId
+  applicantUserId String?   @db.ObjectId
   applicantName   String
   applicantPhone  String
   applicantEmail  String?
   roleInBusiness  String?
-  documentType    String   // GST, MSME, REGISTRATION_CERTIFICATE, OTHER
+  documentType    String    // GST, UDYAM, LABOUR_LICENSE, TRADE_LICENSE, REGISTRATION_CERTIFICATE, OTHER
   documentUrl     String
   documentNumber  String?
-  status          String   @default("PENDING") // PENDING, APPROVED, REJECTED
+  status          String    @default("PENDING") // PENDING, APPROVED, REJECTED
   rejectionReason String?
-  businessGroupId String?  @db.ObjectId
-  locationId      String?  @db.ObjectId
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
+  adminNotes      String?
+  reviewedById    String?   @db.ObjectId
+  reviewedAt      DateTime?
+  assignedUserId  String?   @db.ObjectId
+  businessGroupId String?   @db.ObjectId
+  locationId      String?   @db.ObjectId
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
 }
 
 model UnonboardedLead {
@@ -919,4 +929,37 @@ model DomainOrder {
   expiresAt          DateTime?
   createdAt          DateTime @default(now())
   updatedAt          DateTime @updatedAt
+}
+
+// Super Admin Managed Directory & SEO Categories
+model Category {
+  id              String   @id @default(auto()) @map("_id") @db.ObjectId
+  name            String
+  shortName       String?
+  slug            String   @unique
+  subtitle        String?
+  description     String?
+  subcategories   String[]
+  thumbnailUrl    String?
+  bannerUrl       String?
+  accentColor     String   @default("#2563eb")
+  city            String   @default("tirupati")
+  sortOrder       Int      @default(0)
+  status          String   @default("ACTIVE") // ACTIVE, DRAFT
+  displaySection  String   @default("MAIN")   // MAIN (Explore Categories) or QUICK_SERVICE (Quick Services Spotlight)
+  badgeText       String?                     // Optional pill tag for Quick Services (e.g. "30 Min", "Most Booked")
+  showInHero      Boolean  @default(true)
+  showInHeader    Boolean  @default(false)
+
+  // SEO & Ranking Configuration
+  h1Title         String?
+  metaTitle       String?
+  metaDescription String?
+  shortIntro      String?
+  seoContent      String?
+  seoKeywords     String[]
+  faqs            Json?    // [{ question, answer }]
+
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
 }

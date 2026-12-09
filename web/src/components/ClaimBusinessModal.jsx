@@ -28,8 +28,9 @@ export default function ClaimBusinessModal({ isOpen, onClose, businessInfo }) {
 
     try {
       const formData = new FormData();
+      formData.append('businessGroupId', businessInfo?.businessGroupId || businessInfo?.id || '');
       formData.append('googlePlaceId', businessInfo?.googlePlaceId || '');
-      formData.append('businessName', businessInfo?.name || '');
+      formData.append('businessName', businessInfo?.name || businessInfo?.businessName || '');
       formData.append('applicantName', applicantName);
       formData.append('applicantPhone', applicantPhone);
       formData.append('applicantEmail', applicantEmail);
@@ -92,7 +93,7 @@ export default function ClaimBusinessModal({ isOpen, onClose, businessInfo }) {
             <div style={infoBoxStyle}>
               <FileText size={16} color="#3b82f6" />
               <span>
-                Upload a document (GST, MSME, or Business Registration copy) to claim and verify ownership of this business.
+                Upload proof of ownership (GST, Udyam/MSME Registration, Labour License, or Trade License). Once verified by our team, we will assign this profile &amp; unlock customer leads for you.
               </span>
             </div>
 
@@ -157,9 +158,11 @@ export default function ClaimBusinessModal({ isOpen, onClose, businessInfo }) {
                     style={inputStyle}
                   >
                     <option value="GST">GST Registration Certificate</option>
-                    <option value="MSME">MSME / Udyam Certificate</option>
-                    <option value="REGISTRATION_CERTIFICATE">Shop & Establishment / Trade License</option>
-                    <option value="OTHER">Other Business Proof</option>
+                    <option value="UDYAM">Udyam / MSME Registration Certificate</option>
+                    <option value="LABOUR_LICENSE">Labour License / Shop &amp; Establishment</option>
+                    <option value="TRADE_LICENSE">Municipal Trade License</option>
+                    <option value="REGISTRATION_CERTIFICATE">Certificate of Incorporation / Firm Deed</option>
+                    <option value="OTHER">Other Government Business Proof</option>
                   </select>
                 </div>
               </div>

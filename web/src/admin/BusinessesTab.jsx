@@ -1,57 +1,166 @@
 import React, { useState, useEffect } from 'react';
 import axios from 'axios';
-import { Search, Trash2, Power, AlertTriangle, X, Plus, UserPlus, ShieldCheck, Building2, MapPin, Star, Sparkles, CheckCircle2, ArrowRight, Wand2 } from 'lucide-react';
+import {
+  Search,
+  Trash2,
+  Power,
+  AlertTriangle,
+  X,
+  Plus,
+  UserPlus,
+  ShieldCheck,
+  ShieldAlert,
+  Building2,
+  MapPin,
+  Star,
+  Sparkles,
+  CheckCircle2,
+  XCircle,
+  FileText,
+  ExternalLink,
+  Wand2,
+  Lock,
+  RefreshCw,
+  ClipboardCheck
+} from 'lucide-react';
 import OnboardingWizard from '../pages/OnboardingWizard';
+
+const DOC_TYPE_LABELS = {
+  GST: 'GST Certificate',
+  UDYAM: 'Udyam / MSME Registration',
+  MSME: 'MSME / Udyam Certificate',
+  LABOUR_LICENSE: 'Labour License / Shop Act',
+  TRADE_LICENSE: 'Trade License',
+  REGISTRATION_CERTIFICATE: 'Business Registration / Incorporation',
+  OTHER: 'Other Business Proof'
+};
 
 function BusinessesTab({ businesses, setBusinesses, searchQuery, setSearchQuery, handleStatusChange, handleDeleteBusiness, users = [], theme }) {
   const isDark = theme === 'dark';
+  const cardBg = isDark ? '#1e293b' : '#ffffff';
+  const cardBorder = isDark ? '1px solid rgba(255,255,255,0.08)' : '1px solid #e2e8f0';
+  const textMain = isDark ? '#f8fafc' : '#0f172a';
+  const textMuted = isDark ? '#94a3b8' : '#64748b';
+  const inputBg = isDark ? '#0f172a' : '#f8fafc';
+  const inputBorder = isDark ? '1px solid rgba(255,255,255,0.12)' : '1px solid #cbd5e1';
+
+  // Top-level sub-view: DIRECTORY or CLAIMS
+  const [subView, setSubView] = useState('DIRECTORY');
+  const [allotmentFilter, setAllotmentFilter] = useState('ALL'); // ALL, ALLOTTED, UNCLAIMED, CLAIM_PENDING
+
+  // Live categories from DB for Add Business dropdown
+  const [dbCategories, setDbCategories] = useState([]);
+
+  // Pending Claims State
+  const [claims, setClaims] = useState([]);
+  const [claimsLoading, setClaimsLoading] = useState(false);
+  const [claimStatusFilter, setClaimStatusFilter] = useState('PENDING');
+  const [reviewingClaim, setReviewingClaim] = useState(null);
+  const [reviewAssignEmail, setReviewAssignEmail] = useState('');
+  const [reviewReleaseLeads, setReviewReleaseLeads] = useState(true);
+  const [reviewRejectReason, setReviewRejectReason] = useState('');
+  const [reviewSubmitting, setReviewSubmitting] = useState(false);
+  const [reviewFeedback, setReviewFeedback] = useState({ type: '', text: '' });
 
   // 1. Delete Confirmation Modal State
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [isDeleting, setIsDeleting] = useState(false);
 
-  // 2. Onboarding Wizard Modal State (Super Admin Onboarding Logic)
+  // 2. Onboarding Wizard Modal State
   const [wizardBusinessId, setWizardBusinessId] = useState(null);
   const [showWizardModal, setShowWizardModal] = useState(false);
 
-  // 3. Quick Import Business Modal State
+  // 3. Add Business Modal State (From Scratch OR Google Places, Allotted OR Unallotted)
   const [showAddModal, setShowAddModal] = useState(false);
+  const [addMode, setAddMode] = useState('SCRATCH'); // 'SCRATCH' | 'GOOGLE_PLACES'
+  const [allotNow, setAllotNow] = useState(false); // Default: Unallotted (holds leads until verified claim)
+
   const [placesQuery, setPlacesQuery] = useState('');
   const [predictions, setPredictions] = useState([]);
   const [isSearchingPlaces, setIsSearchingPlaces] = useState(false);
   const [showDropdown, setShowDropdown] = useState(false);
+  const [isImporting, setIsImporting] = useState(false);
 
-  // Imported Google Places fields
   const [newBizName, setNewBizName] = useState('');
   const [newBizOwnerEmail, setNewBizOwnerEmail] = useState('');
-  const [newBizCategory, setNewBizCategory] = useState('General Business');
+  const [newBizCategory, setNewBizCategory] = useState('Corporate & Soft Skills Trainers');
   const [newBizCity, setNewBizCity] = useState('tirupati');
+  const [newBizArea, setNewBizArea] = useState('');
   const [newBizPhone, setNewBizPhone] = useState('');
+  const [newBizWhatsApp, setNewBizWhatsApp] = useState('');
+  const [newBizEmail, setNewBizEmail] = useState('');
   const [newBizAddress, setNewBizAddress] = useState('');
   const [newBizWebsite, setNewBizWebsite] = useState('');
+  const [newBizDescription, setNewBizDescription] = useState('');
+  const [newBizLogoUrl, setNewBizLogoUrl] = useState('');
+  const [newBizCoverUrl, setNewBizCoverUrl] = useState('');
+  const [newBizPopular, setNewBizPopular] = useState(false);
   const [googlePlaceId, setGooglePlaceId] = useState('');
-  const [googleRating, setGoogleRating] = useState(4.9);
-  const [googleReviewCount, setGoogleReviewCount] = useState(45);
-  const [isImporting, setIsImporting] = useState(false);
+  const [googleRating, setGoogleRating] = useState('');
+  const [googleReviewCount, setGoogleReviewCount] = useState('');
+  const [googleMapsLink, setGoogleMapsLink] = useState('');
 
   const [isCreating, setIsCreating] = useState(false);
   const [addMessage, setAddMessage] = useState({ type: '', text: '' });
 
-  // 4. Reassign Owner Modal State
+  // 4. Reassign / Allot Owner Modal State
   const [reassignTarget, setReassignTarget] = useState(null);
   const [targetOwnerEmail, setTargetOwnerEmail] = useState('');
+  const [releaseLeadsOnReassign, setReleaseLeadsOnReassign] = useState(true);
   const [isReassigning, setIsReassigning] = useState(false);
   const [reassignMessage, setReassignMessage] = useState({ type: '', text: '' });
 
-  const filteredBusinesses = businesses.filter(b =>
-    b.name?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-    b.owner?.email?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-    b.owner?.name?.toLowerCase().includes(searchQuery.toLowerCase())
-  );
+  // Load DB categories + Claim Requests on mount
+  useEffect(() => {
+    axios
+      .get('/api/admin/categories')
+      .then((res) => {
+        const list = res.data?.categories || [];
+        setDbCategories(list);
+        if (list.length > 0 && !newBizCategory) {
+          setNewBizCategory(list[0].name);
+        }
+      })
+      .catch(() => {});
+
+    fetchClaims();
+  }, []);
+
+  const fetchClaims = async () => {
+    setClaimsLoading(true);
+    try {
+      const res = await axios.get('/api/claims/admin/list');
+      setClaims(res.data?.claims || []);
+    } catch (err) {
+      console.error('Fetch claims error:', err);
+    } finally {
+      setClaimsLoading(false);
+    }
+  };
+
+  const pendingClaimsCount = claims.filter((c) => c.status === 'PENDING').length;
+
+  const filteredBusinesses = businesses.filter((b) => {
+    const q = (searchQuery || '').toLowerCase();
+    const matchesSearch =
+      !q ||
+      b.name?.toLowerCase().includes(q) ||
+      b.category?.toLowerCase().includes(q) ||
+      b.owner?.email?.toLowerCase().includes(q) ||
+      b.owner?.name?.toLowerCase().includes(q);
+
+    if (!matchesSearch) return false;
+    if (allotmentFilter === 'ALLOTTED') return b.isAllotted !== false;
+    if (allotmentFilter === 'UNCLAIMED') return b.isAllotted === false && b.claimStatus !== 'CLAIM_PENDING';
+    if (allotmentFilter === 'CLAIM_PENDING') return b.claimStatus === 'CLAIM_PENDING';
+    return true;
+  });
+
+  const filteredClaims = claims.filter((c) => claimStatusFilter === 'ALL' || c.status === claimStatusFilter);
 
   // Google Places Autocomplete Effect
   useEffect(() => {
-    if (!placesQuery.trim() || placesQuery.length < 2) {
+    if (addMode !== 'GOOGLE_PLACES' || !placesQuery.trim() || placesQuery.length < 2) {
       setPredictions([]);
       setShowDropdown(false);
       return;
@@ -71,7 +180,39 @@ function BusinessesTab({ businesses, setBusinesses, searchQuery, setSearchQuery,
     }, 300);
 
     return () => clearTimeout(timer);
-  }, [placesQuery]);
+  }, [placesQuery, addMode]);
+
+  const resetAddForm = () => {
+    setPlacesQuery('');
+    setPredictions([]);
+    setShowDropdown(false);
+    setNewBizName('');
+    setNewBizOwnerEmail('');
+    setNewBizCategory(dbCategories[0]?.name || 'Corporate & Soft Skills Trainers');
+    setNewBizCity('tirupati');
+    setNewBizArea('');
+    setNewBizPhone('');
+    setNewBizWhatsApp('');
+    setNewBizEmail('');
+    setNewBizAddress('');
+    setNewBizWebsite('');
+    setNewBizDescription('');
+    setNewBizLogoUrl('');
+    setNewBizCoverUrl('');
+    setNewBizPopular(false);
+    setGooglePlaceId('');
+    setGoogleRating('');
+    setGoogleReviewCount('');
+    setGoogleMapsLink('');
+    setAllotNow(false);
+    setAddMessage({ type: '', text: '' });
+  };
+
+  const openAddModal = (mode = 'SCRATCH') => {
+    resetAddForm();
+    setAddMode(mode);
+    setShowAddModal(true);
+  };
 
   const handleToggleBuilderAccess = async (bus) => {
     const newAccess = !bus.hasAdvancedBuilder;
@@ -81,10 +222,22 @@ function BusinessesTab({ businesses, setBusinesses, searchQuery, setSearchQuery,
         plan: newAccess ? 'LIFETIME' : null
       });
       if (setBusinesses) {
-        setBusinesses(prev => prev.map(b => b.id === bus.id ? { ...b, hasAdvancedBuilder: newAccess } : b));
+        setBusinesses((prev) => prev.map((b) => (b.id === bus.id ? { ...b, hasAdvancedBuilder: newAccess } : b)));
       }
     } catch (err) {
       alert('Failed to update builder access: ' + (err.response?.data?.error || err.message));
+    }
+  };
+
+  const handleTogglePopular = async (bus) => {
+    const nextPopular = !bus.isPopular;
+    try {
+      await axios.patch(`/api/admin/businesses/${bus.id}/popular`, { isPopular: nextPopular });
+      if (setBusinesses) {
+        setBusinesses((prev) => prev.map((b) => (b.id === bus.id ? { ...b, isPopular: nextPopular } : b)));
+      }
+    } catch (err) {
+      alert('Failed to update popular status');
     }
   };
 
@@ -93,6 +246,7 @@ function BusinessesTab({ businesses, setBusinesses, searchQuery, setSearchQuery,
     setPlacesQuery(prediction.name);
     setNewBizName(prediction.name);
     setIsImporting(true);
+    setAddMessage({ type: '', text: '' });
 
     try {
       const response = await axios.post('/api/phase1/google-places/import', {
@@ -100,18 +254,21 @@ function BusinessesTab({ businesses, setBusinesses, searchQuery, setSearchQuery,
         businessName: prediction.name
       });
 
-      const data = response.data.data || {};
-      setNewBizName(data.name || prediction.name);
-      setNewBizAddress(data.address || prediction.description || '');
-      setNewBizPhone(data.phone || '');
-      setNewBizWebsite(data.website || '');
+      const payload = response.data?.data || {};
+      const imported = payload.importedPlace || payload;
+      setNewBizName(imported.name || prediction.name);
+      setNewBizAddress(imported.address || prediction.description || '');
+      setNewBizPhone(imported.phone || '');
+      setNewBizWhatsApp(imported.phone || '');
+      setNewBizWebsite(imported.website || '');
       setGooglePlaceId(prediction.placeId);
-      if (data.rating) setGoogleRating(data.rating);
-      if (data.reviewCount) setGoogleReviewCount(data.reviewCount);
-      if (data.category) setNewBizCategory(data.category);
+      setGoogleMapsLink(imported.googleMapsLink || '');
+      if (imported.rating) setGoogleRating(String(imported.rating));
+      if (imported.reviewCount) setGoogleReviewCount(String(imported.reviewCount));
+      if (imported.category) setNewBizCategory(imported.category);
 
-      if (data.address) {
-        const addrLower = data.address.toLowerCase();
+      if (imported.address) {
+        const addrLower = imported.address.toLowerCase();
         if (addrLower.includes('hyderabad')) setNewBizCity('hyderabad');
         else if (addrLower.includes('vijayawada')) setNewBizCity('vijayawada');
         else if (addrLower.includes('visakhapatnam') || addrLower.includes('vizag')) setNewBizCity('visakhapatnam');
@@ -120,9 +277,10 @@ function BusinessesTab({ businesses, setBusinesses, searchQuery, setSearchQuery,
         else setNewBizCity('tirupati');
       }
 
-      setAddMessage({ type: 'success', text: `Fetched Google Places data for "${prediction.name}"!` });
+      setAddMessage({ type: 'success', text: `Fetched Google Places details for "${prediction.name}". Review & save below.` });
     } catch (err) {
       console.warn('Google Places import details error:', err);
+      setAddMessage({ type: 'error', text: 'Could not auto-fetch full Google Places details; you can fill fields manually.' });
     } finally {
       setIsImporting(false);
     }
@@ -142,6 +300,10 @@ function BusinessesTab({ businesses, setBusinesses, searchQuery, setSearchQuery,
   const handleCreateBusiness = async (e) => {
     e.preventDefault();
     if (!newBizName.trim()) return;
+    if (allotNow && !newBizOwnerEmail.trim()) {
+      setAddMessage({ type: 'error', text: 'Please enter the client email address to allot now, or switch to Unallotted.' });
+      return;
+    }
 
     setIsCreating(true);
     setAddMessage({ type: '', text: '' });
@@ -149,33 +311,37 @@ function BusinessesTab({ businesses, setBusinesses, searchQuery, setSearchQuery,
     try {
       const response = await axios.post('/api/admin/businesses', {
         name: newBizName,
-        ownerEmail: newBizOwnerEmail,
+        ownerEmail: allotNow ? newBizOwnerEmail : '',
+        allotNow,
+        sourceType: addMode,
         category: newBizCategory,
         city: newBizCity,
+        areaLocality: newBizArea,
         phone: newBizPhone,
+        whatsAppNumber: newBizWhatsApp || newBizPhone,
+        email: newBizEmail,
         address: newBizAddress,
         website: newBizWebsite,
-        googlePlaceId,
-        googleRating,
-        googleReviewCount
+        description: newBizDescription,
+        logoUrl: newBizLogoUrl,
+        coverImageUrl: newBizCoverUrl,
+        isPopular: newBizPopular,
+        googlePlaceId: addMode === 'GOOGLE_PLACES' ? googlePlaceId : '',
+        googleRating: addMode === 'GOOGLE_PLACES' ? googleRating : '',
+        googleReviewCount: addMode === 'GOOGLE_PLACES' ? googleReviewCount : '',
+        googleMapsLink: addMode === 'GOOGLE_PLACES' ? googleMapsLink : ''
       });
 
       const createdBiz = response.data.business;
-      if (setBusinesses) {
-        setBusinesses(prev => [createdBiz, ...prev]);
+      if (setBusinesses && createdBiz) {
+        setBusinesses((prev) => [createdBiz, ...prev]);
       }
-      setAddMessage({ type: 'success', text: `Business "${newBizName}" imported & assigned successfully!` });
+      setAddMessage({ type: 'success', text: response.data?.message || `Business "${newBizName}" created!` });
 
       setTimeout(() => {
         setShowAddModal(false);
-        setPlacesQuery('');
-        setNewBizName('');
-        setNewBizOwnerEmail('');
-        setNewBizPhone('');
-        setNewBizAddress('');
-        setNewBizWebsite('');
-        setAddMessage({ type: '', text: '' });
-      }, 1200);
+        resetAddForm();
+      }, 1100);
     } catch (err) {
       setAddMessage({ type: 'error', text: err.response?.data?.error || 'Failed to create business profile.' });
     } finally {
@@ -192,49 +358,157 @@ function BusinessesTab({ businesses, setBusinesses, searchQuery, setSearchQuery,
 
     try {
       const response = await axios.patch(`/api/admin/businesses/${reassignTarget.id}/reassign`, {
-        targetUserEmail: targetOwnerEmail
+        targetUserEmail: targetOwnerEmail,
+        createIfNotExists: true,
+        releaseHeldLeads: releaseLeadsOnReassign
       });
 
       const updatedBiz = response.data.business;
-      if (setBusinesses) {
-        setBusinesses(prev => prev.map(b => b.id === reassignTarget.id ? updatedBiz : b));
+      if (setBusinesses && updatedBiz) {
+        setBusinesses((prev) =>
+          prev.map((b) =>
+            b.id === reassignTarget.id
+              ? {
+                  ...b,
+                  ...updatedBiz,
+                  isAllotted: true,
+                  claimStatus: 'CLAIMED',
+                  heldLeadsCount: releaseLeadsOnReassign ? 0 : b.heldLeadsCount
+                }
+              : b
+          )
+        );
       }
-      setReassignMessage({ type: 'success', text: `Ownership reassigned to ${updatedBiz.owner?.email || targetOwnerEmail}!` });
+      setReassignMessage({ type: 'success', text: `Allotted & assigned to ${updatedBiz?.owner?.email || targetOwnerEmail}!` });
 
       setTimeout(() => {
         setReassignTarget(null);
         setTargetOwnerEmail('');
         setReassignMessage({ type: '', text: '' });
-      }, 1500);
+      }, 1300);
     } catch (err) {
-      setReassignMessage({ type: 'error', text: err.response?.data?.error || 'Failed to reassign business owner.' });
+      setReassignMessage({ type: 'error', text: err.response?.data?.error || 'Failed to assign business owner.' });
     } finally {
       setIsReassigning(false);
     }
   };
 
+  const openClaimReview = (claim) => {
+    setReviewingClaim(claim);
+    setReviewAssignEmail(claim.applicantEmail || '');
+    setReviewReleaseLeads(true);
+    setReviewRejectReason('');
+    setReviewFeedback({ type: '', text: '' });
+  };
+
+  const handleVerifyClaim = async (action) => {
+    if (!reviewingClaim) return;
+    if (action === 'APPROVE' && !reviewAssignEmail.trim() && !reviewingClaim.applicantUserId) {
+      setReviewFeedback({ type: 'error', text: 'Please enter a client email address to assign this business profile.' });
+      return;
+    }
+
+    setReviewSubmitting(true);
+    setReviewFeedback({ type: '', text: '' });
+    try {
+      const res = await axios.post(`/api/claims/admin/verify/${reviewingClaim.id}`, {
+        action,
+        assignUserEmail: reviewAssignEmail.trim(),
+        releaseHeldLeads: reviewReleaseLeads,
+        rejectionReason: reviewRejectReason.trim() || undefined
+      });
+
+      setReviewFeedback({ type: 'success', text: res.data?.message || `Claim ${action.toLowerCase()}d.` });
+      await fetchClaims();
+
+      // Update business in parent list if returned
+      if (res.data?.business && setBusinesses) {
+        const updated = res.data.business;
+        setBusinesses((prev) =>
+          prev.map((b) =>
+            b.id === updated.id
+              ? {
+                  ...b,
+                  ownerId: updated.ownerId,
+                  owner: updated.owner,
+                  isAllotted: true,
+                  claimStatus: 'CLAIMED',
+                  heldLeadsCount: reviewReleaseLeads ? 0 : b.heldLeadsCount
+                }
+              : b
+          )
+        );
+      } else if (action === 'REJECT' && reviewingClaim.businessGroupId && setBusinesses) {
+        setBusinesses((prev) =>
+          prev.map((b) =>
+            b.id === reviewingClaim.businessGroupId && b.isAllotted === false
+              ? { ...b, claimStatus: 'UNCLAIMED' }
+              : b
+          )
+        );
+      }
+
+      setTimeout(() => {
+        setReviewingClaim(null);
+      }, 1100);
+    } catch (err) {
+      setReviewFeedback({ type: 'error', text: err.response?.data?.error || 'Failed to process claim verification.' });
+    } finally {
+      setReviewSubmitting(false);
+    }
+  };
+
+  const fieldInputStyle = {
+    width: '100%',
+    padding: '0.62rem 0.8rem',
+    backgroundColor: inputBg,
+    border: inputBorder,
+    borderRadius: '8px',
+    color: textMain,
+    outline: 'none',
+    fontSize: '0.85rem',
+    boxSizing: 'border-box'
+  };
+
+  const fieldLabelStyle = {
+    fontSize: '0.76rem',
+    fontWeight: 700,
+    color: textMuted,
+    display: 'block',
+    marginBottom: '0.28rem'
+  };
+
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-      
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '1.15rem' }}>
       {/* 1. Full-Screen Onboarding Wizard Overlay Modal */}
       {showWizardModal && (
-        <div style={{
-          position: 'fixed',
-          top: 0, left: 0, right: 0, bottom: 0,
-          backgroundColor: 'rgba(15, 23, 42, 0.95)',
-          backdropFilter: 'blur(8px)',
-          zIndex: 99999,
-          overflowY: 'auto'
-        }}>
-          <div style={{ position: 'absolute', top: '1rem', right: '1.5rem', zIndex: 100000 }}>
+        <div
+          style={{
+            position: 'fixed',
+            top: 0,
+            left: 0,
+            right: 0,
+            bottom: 0,
+            backgroundColor: 'rgba(15, 23, 42, 0.95)',
+            backdropFilter: 'blur(8px)',
+            zIndex: 10000,
+            overflowY: 'auto',
+            padding: '1rem'
+          }}
+        >
+          <div style={{ maxWidth: '1050px', margin: '0 auto', position: 'relative' }}>
             <button
               onClick={() => setShowWizardModal(false)}
               style={{
-                backgroundColor: 'rgba(239, 68, 68, 0.2)',
-                border: '1px solid #ef4444',
-                color: '#fca5a5',
-                padding: '0.5rem 1rem',
+                position: 'fixed',
+                top: '1.25rem',
+                right: '1.25rem',
+                zIndex: 10005,
+                padding: '0.6rem 1rem',
                 borderRadius: '10px',
+                backgroundColor: '#ef4444',
+                color: '#fff',
+                border: 'none',
                 fontWeight: 800,
                 cursor: 'pointer',
                 display: 'flex',
@@ -242,82 +516,74 @@ function BusinessesTab({ businesses, setBusinesses, searchQuery, setSearchQuery,
                 gap: '0.4rem'
               }}
             >
-              <X size={18} /> Close Super Admin Wizard
+              <X size={16} /> Close Wizard
             </button>
+            <OnboardingWizard
+              adminMode={true}
+              targetBusinessId={wizardBusinessId}
+              onCompleteOnboarding={() => {
+                setShowWizardModal(false);
+                window.location.reload();
+              }}
+              onCancel={() => setShowWizardModal(false)}
+            />
           </div>
-
-          <OnboardingWizard
-            businessGroupId={wizardBusinessId}
-            onCompleteOnboarding={() => {
-              setShowWizardModal(false);
-              axios.get('/api/admin/businesses').then(res => {
-                if (res.data.businesses && setBusinesses) {
-                  setBusinesses(res.data.businesses);
-                }
-              });
-            }}
-            onCancel={() => setShowWizardModal(false)}
-          />
         </div>
       )}
 
       {/* 2. Delete Confirmation Modal */}
       {deleteTarget && (
-        <div style={{
-          position: 'fixed',
-          top: 0, left: 0, right: 0, bottom: 0,
-          backgroundColor: 'rgba(0, 0, 0, 0.75)',
-          backdropFilter: 'blur(4px)',
-          display: 'flex', alignItems: 'center', justifyContent: 'center',
-          zIndex: 9999
-        }}>
-          <div style={{
-            backgroundColor: isDark ? '#1e293b' : '#ffffff',
-            border: isDark ? '1px solid rgba(239, 68, 68, 0.4)' : '1px solid #fca5a5',
-            borderRadius: '16px',
-            padding: '1.75rem',
-            maxWidth: '440px',
-            width: '90%',
-            boxShadow: '0 20px 40px rgba(0,0,0,0.4)',
-            color: isDark ? '#fff' : '#0f172a'
-          }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
-                <AlertTriangle size={22} color="#ef4444" />
-                <h3 style={{ fontSize: '1.1rem', fontWeight: 800, margin: 0, color: '#ef4444' }}>
-                  Delete Business Group?
-                </h3>
-              </div>
-              <button
-                onClick={() => setDeleteTarget(null)}
-                style={{ backgroundColor: 'transparent', border: 'none', color: isDark ? '#94a3b8' : '#64748b', cursor: 'pointer' }}
-              >
-                <X size={20} />
-              </button>
+        <div
+          style={{
+            position: 'fixed',
+            top: 0,
+            left: 0,
+            right: 0,
+            bottom: 0,
+            backgroundColor: 'rgba(0, 0, 0, 0.7)',
+            backdropFilter: 'blur(4px)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 9999
+          }}
+        >
+          <div
+            style={{
+              backgroundColor: cardBg,
+              border: '1px solid rgba(239, 68, 68, 0.4)',
+              borderRadius: '18px',
+              padding: '1.75rem',
+              maxWidth: '430px',
+              width: '90%',
+              color: textMain
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', marginBottom: '0.85rem' }}>
+              <AlertTriangle size={24} color="#ef4444" />
+              <h3 style={{ margin: 0, fontSize: '1.1rem', fontWeight: 900 }}>Delete Business Permanently?</h3>
             </div>
-
-            <p style={{ fontSize: '0.88rem', color: isDark ? '#cbd5e1' : '#475569', marginBottom: '1.25rem', lineHeight: 1.5 }}>
-              Are you sure you want to permanently delete <strong style={{ color: isDark ? '#fff' : '#0f172a' }}>"{deleteTarget.name}"</strong>? This will remove all associated locations and data.
+            <p style={{ fontSize: '0.88rem', color: textMuted, marginBottom: '1.35rem', lineHeight: 1.5 }}>
+              Are you sure you want to delete <strong style={{ color: textMain }}>"{deleteTarget.name}"</strong>? This removes its directory listing, locations, leads, and website configuration.
             </p>
-
-            <div style={{ display: 'flex', gap: '0.75rem', justifyContent: 'flex-end' }}>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.65rem' }}>
               <button
+                type="button"
                 onClick={() => setDeleteTarget(null)}
                 style={{
                   padding: '0.55rem 1rem',
                   borderRadius: '8px',
                   backgroundColor: isDark ? 'rgba(255,255,255,0.08)' : '#f1f5f9',
-                  border: isDark ? '1px solid rgba(255,255,255,0.1)' : '1px solid #cbd5e1',
-                  color: isDark ? '#fff' : '#334155',
+                  border: 'none',
+                  color: textMain,
                   cursor: 'pointer',
-                  fontWeight: 600,
-                  fontSize: '0.85rem'
+                  fontWeight: 600
                 }}
               >
                 Cancel
               </button>
-
               <button
+                type="button"
                 onClick={confirmDelete}
                 disabled={isDeleting}
                 style={{
@@ -327,9 +593,7 @@ function BusinessesTab({ businesses, setBusinesses, searchQuery, setSearchQuery,
                   border: 'none',
                   color: '#fff',
                   cursor: 'pointer',
-                  fontWeight: 700,
-                  fontSize: '0.85rem',
-                  boxShadow: '0 4px 12px rgba(239, 68, 68, 0.3)'
+                  fontWeight: 700
                 }}
               >
                 {isDeleting ? 'Deleting...' : 'Yes, Delete Permanently'}
@@ -339,214 +603,289 @@ function BusinessesTab({ businesses, setBusinesses, searchQuery, setSearchQuery,
         </div>
       )}
 
-      {/* 3. Add / Import Business Modal (Google Places API Autocomplete Search) */}
+      {/* 3. Add Business Modal: From Scratch OR Google Places + Allotted/Unallotted Toggle */}
       {showAddModal && (
-        <div style={{
-          position: 'fixed',
-          top: 0, left: 0, right: 0, bottom: 0,
-          backgroundColor: 'rgba(0, 0, 0, 0.75)',
-          backdropFilter: 'blur(4px)',
-          display: 'flex', alignItems: 'center', justifyContent: 'center',
-          zIndex: 9999
-        }}>
-          <div style={{
-            backgroundColor: isDark ? '#1e293b' : '#ffffff',
-            border: isDark ? '1px solid rgba(56, 189, 248, 0.3)' : '1px solid #cbd5e1',
-            borderRadius: '20px',
-            padding: '1.75rem',
-            maxWidth: '560px',
-            width: '92%',
-            maxHeight: '90vh',
-            overflowY: 'auto',
-            boxShadow: '0 25px 50px rgba(0,0,0,0.5)',
-            color: isDark ? '#fff' : '#0f172a'
-          }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem' }}>
+        <div
+          style={{
+            position: 'fixed',
+            top: 0,
+            left: 0,
+            right: 0,
+            bottom: 0,
+            backgroundColor: 'rgba(0, 0, 0, 0.75)',
+            backdropFilter: 'blur(4px)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 9999,
+            padding: '1rem'
+          }}
+        >
+          <div
+            style={{
+              backgroundColor: cardBg,
+              border: isDark ? '1px solid rgba(56, 189, 248, 0.3)' : '1px solid #cbd5e1',
+              borderRadius: '20px',
+              padding: '1.5rem',
+              maxWidth: '640px',
+              width: '100%',
+              maxHeight: '92vh',
+              overflowY: 'auto',
+              boxShadow: '0 25px 50px rgba(0,0,0,0.5)',
+              color: textMain
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
                 <Building2 size={22} color="#38bdf8" />
-                <h3 style={{ fontSize: '1.15rem', fontWeight: 900, margin: 0 }}>
-                  Search Google Places & Assign Owner
-                </h3>
+                <div>
+                  <h3 style={{ fontSize: '1.15rem', fontWeight: 900, margin: 0 }}>
+                    Add New Business Profile
+                  </h3>
+                  <div style={{ fontSize: '0.75rem', color: textMuted }}>
+                    Create from scratch or import via Google Places — keep unallotted or assign immediately.
+                  </div>
+                </div>
               </div>
               <button
+                type="button"
                 onClick={() => setShowAddModal(false)}
-                style={{ backgroundColor: 'transparent', border: 'none', color: isDark ? '#94a3b8' : '#64748b', cursor: 'pointer' }}
+                style={{ backgroundColor: 'transparent', border: 'none', color: textMuted, cursor: 'pointer' }}
               >
                 <X size={20} />
               </button>
             </div>
 
+            {/* Mode Switcher: From Scratch vs Google Places */}
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem', marginBottom: '1.1rem', padding: '0.3rem', borderRadius: '12px', backgroundColor: inputBg, border: inputBorder }}>
+              <button
+                type="button"
+                onClick={() => setAddMode('SCRATCH')}
+                style={{
+                  padding: '0.55rem 0.75rem',
+                  borderRadius: '9px',
+                  border: 'none',
+                  backgroundColor: addMode === 'SCRATCH' ? '#2563eb' : 'transparent',
+                  color: addMode === 'SCRATCH' ? '#fff' : textMuted,
+                  fontWeight: 800,
+                  fontSize: '0.82rem',
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: '0.4rem'
+                }}
+              >
+                <Plus size={15} /> Add From Scratch
+              </button>
+              <button
+                type="button"
+                onClick={() => setAddMode('GOOGLE_PLACES')}
+                style={{
+                  padding: '0.55rem 0.75rem',
+                  borderRadius: '9px',
+                  border: 'none',
+                  backgroundColor: addMode === 'GOOGLE_PLACES' ? '#2563eb' : 'transparent',
+                  color: addMode === 'GOOGLE_PLACES' ? '#fff' : textMuted,
+                  fontWeight: 800,
+                  fontSize: '0.82rem',
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: '0.4rem'
+                }}
+              >
+                <Sparkles size={15} /> Import via Google Places
+              </button>
+            </div>
+
             {addMessage.text && (
-              <div style={{
-                padding: '0.75rem',
-                borderRadius: '8px',
-                marginBottom: '1rem',
-                fontSize: '0.85rem',
-                backgroundColor: addMessage.type === 'success' ? 'rgba(52, 211, 153, 0.15)' : 'rgba(239, 68, 68, 0.15)',
-                color: addMessage.type === 'success' ? '#34d399' : '#fca5a5',
-                border: addMessage.type === 'success' ? '1px solid #34d399' : '1px solid #ef4444'
-              }}>
+              <div
+                style={{
+                  padding: '0.75rem',
+                  borderRadius: '8px',
+                  marginBottom: '1rem',
+                  fontSize: '0.84rem',
+                  backgroundColor: addMessage.type === 'success' ? 'rgba(52, 211, 153, 0.15)' : 'rgba(239, 68, 68, 0.15)',
+                  color: addMessage.type === 'success' ? '#34d399' : '#fca5a5',
+                  border: addMessage.type === 'success' ? '1px solid #34d399' : '1px solid #ef4444'
+                }}
+              >
                 {addMessage.text}
               </div>
             )}
 
-            {/* Google Places Live Autocomplete Search Input */}
-            <div style={{ position: 'relative', marginBottom: '1.25rem' }}>
-              <label style={{ fontSize: '0.82rem', fontWeight: 800, color: '#38bdf8', display: 'flex', alignItems: 'center', gap: '0.4rem', marginBottom: '0.35rem' }}>
-                <Sparkles size={14} color="#38bdf8" /> Search Business on Google Places API
-              </label>
-              <div style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '0.6rem',
-                backgroundColor: isDark ? '#0f172a' : '#f8fafc',
-                border: '1px solid #38bdf8',
-                borderRadius: '10px',
-                padding: '0.65rem 0.85rem'
-              }}>
-                <Search size={18} color="#38bdf8" />
-                <input
-                  type="text"
-                  placeholder="Type business name (e.g. Rajugari Ventures, Apex Dental)..."
-                  value={placesQuery}
-                  onChange={e => {
-                    setPlacesQuery(e.target.value);
-                    setNewBizName(e.target.value);
-                  }}
+            {/* Google Places Autocomplete Box (only in GOOGLE_PLACES mode) */}
+            {addMode === 'GOOGLE_PLACES' && (
+              <div style={{ position: 'relative', marginBottom: '1.15rem' }}>
+                <label style={{ fontSize: '0.8rem', fontWeight: 800, color: '#38bdf8', display: 'flex', alignItems: 'center', gap: '0.4rem', marginBottom: '0.35rem' }}>
+                  <Sparkles size={14} color="#38bdf8" /> Search Business on Google Places
+                </label>
+                <div
                   style={{
-                    width: '100%',
-                    backgroundColor: 'transparent',
-                    border: 'none',
-                    color: isDark ? '#fff' : '#0f172a',
-                    outline: 'none',
-                    fontSize: '0.9rem'
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '0.6rem',
+                    backgroundColor: inputBg,
+                    border: '1px solid #38bdf8',
+                    borderRadius: '10px',
+                    padding: '0.6rem 0.85rem'
                   }}
-                />
-                {isSearchingPlaces && <span style={{ fontSize: '0.75rem', color: '#38bdf8' }}>Searching...</span>}
-              </div>
-
-              {showDropdown && predictions.length > 0 && (
-                <div style={{
-                  position: 'absolute',
-                  top: '100%',
-                  left: 0, right: 0,
-                  marginTop: '4px',
-                  backgroundColor: isDark ? '#0f172a' : '#ffffff',
-                  border: isDark ? '1px solid rgba(56, 189, 248, 0.4)' : '1px solid #cbd5e1',
-                  borderRadius: '12px',
-                  maxHeight: '220px',
-                  overflowY: 'auto',
-                  zIndex: 1000,
-                  boxShadow: '0 10px 25px rgba(0,0,0,0.5)'
-                }}>
-                  {predictions.map(pred => (
-                    <div
-                      key={pred.placeId}
-                      onClick={() => handleSelectPrediction(pred)}
-                      style={{
-                        padding: '0.75rem 1rem',
-                        borderBottom: isDark ? '1px solid rgba(255,255,255,0.06)' : '1px solid #f1f5f9',
-                        cursor: 'pointer',
-                        transition: 'background-color 0.15s'
-                      }}
-                      onMouseEnter={(e) => e.currentTarget.style.backgroundColor = isDark ? 'rgba(56, 189, 248, 0.15)' : '#f0f9ff'}
-                      onMouseLeave={(e) => e.currentTarget.style.backgroundColor = 'transparent'}
-                    >
-                      <div style={{ fontSize: '0.9rem', fontWeight: 800, color: isDark ? '#fff' : '#0f172a', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-                        <MapPin size={14} color="#38bdf8" /> {pred.name}
-                      </div>
-                      <div style={{ fontSize: '0.78rem', color: isDark ? '#94a3b8' : '#64748b', marginTop: '0.15rem', paddingLeft: '1.2rem' }}>
-                        {pred.description}
-                      </div>
-                    </div>
-                  ))}
+                >
+                  <Search size={17} color="#38bdf8" />
+                  <input
+                    type="text"
+                    placeholder="Type business name (e.g. Rajugari Ventures, Soft Skills Academy Tirupati)..."
+                    value={placesQuery}
+                    onChange={(e) => {
+                      setPlacesQuery(e.target.value);
+                      setNewBizName(e.target.value);
+                    }}
+                    style={{
+                      width: '100%',
+                      backgroundColor: 'transparent',
+                      border: 'none',
+                      color: textMain,
+                      outline: 'none',
+                      fontSize: '0.88rem'
+                    }}
+                  />
+                  {isSearchingPlaces && <span style={{ fontSize: '0.74rem', color: '#38bdf8' }}>Searching...</span>}
                 </div>
-              )}
-            </div>
 
-            {isImporting && (
-              <div style={{ padding: '0.75rem', backgroundColor: 'rgba(56, 189, 248, 0.1)', borderRadius: '8px', color: '#38bdf8', fontSize: '0.82rem', marginBottom: '1rem', textAlign: 'center' }}>
-                Fetching Google Maps rating, reviews, phone, and address...
+                {showDropdown && predictions.length > 0 && (
+                  <div
+                    style={{
+                      position: 'absolute',
+                      top: '100%',
+                      left: 0,
+                      right: 0,
+                      marginTop: '4px',
+                      backgroundColor: isDark ? '#0f172a' : '#ffffff',
+                      border: isDark ? '1px solid rgba(56, 189, 248, 0.4)' : '1px solid #cbd5e1',
+                      borderRadius: '12px',
+                      maxHeight: '220px',
+                      overflowY: 'auto',
+                      zIndex: 1000,
+                      boxShadow: '0 10px 25px rgba(0,0,0,0.45)'
+                    }}
+                  >
+                    {predictions.map((pred) => (
+                      <div
+                        key={pred.placeId}
+                        onClick={() => handleSelectPrediction(pred)}
+                        style={{
+                          padding: '0.7rem 0.95rem',
+                          borderBottom: isDark ? '1px solid rgba(255,255,255,0.06)' : '1px solid #f1f5f9',
+                          cursor: 'pointer'
+                        }}
+                      >
+                        <div style={{ fontSize: '0.88rem', fontWeight: 800, color: textMain, display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                          <MapPin size={14} color="#38bdf8" /> {pred.name}
+                        </div>
+                        <div style={{ fontSize: '0.76rem', color: textMuted, marginTop: '0.15rem', paddingLeft: '1.2rem' }}>
+                          {pred.description}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {isImporting && (
+                  <div style={{ marginTop: '0.6rem', padding: '0.6rem', backgroundColor: 'rgba(56, 189, 248, 0.1)', borderRadius: '8px', color: '#38bdf8', fontSize: '0.8rem', textAlign: 'center' }}>
+                    Fetching Google Maps rating, reviews, phone, and address...
+                  </div>
+                )}
               </div>
             )}
 
             <form onSubmit={handleCreateBusiness} style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
-              <div>
-                <label style={{ fontSize: '0.78rem', fontWeight: 700, display: 'block', marginBottom: '0.25rem' }}>Business Name *</label>
-                <input
-                  type="text"
-                  required
-                  placeholder="Business Name"
-                  value={newBizName}
-                  onChange={e => setNewBizName(e.target.value)}
-                  style={{
-                    width: '100%',
-                    padding: '0.65rem 0.85rem',
-                    backgroundColor: isDark ? '#0f172a' : '#f8fafc',
-                    border: isDark ? '1px solid rgba(255,255,255,0.1)' : '1px solid #cbd5e1',
-                    borderRadius: '8px',
-                    color: isDark ? '#fff' : '#0f172a',
-                    outline: 'none'
-                  }}
-                />
-              </div>
+              {/* Client Allotment Mode Box */}
+              <div
+                style={{
+                  padding: '0.85rem 1rem',
+                  borderRadius: '12px',
+                  backgroundColor: allotNow ? 'rgba(16, 185, 129, 0.08)' : 'rgba(245, 158, 11, 0.08)',
+                  border: allotNow ? '1px solid rgba(16, 185, 129, 0.35)' : '1px solid rgba(245, 158, 11, 0.35)'
+                }}
+              >
+                <div style={{ fontSize: '0.78rem', fontWeight: 800, color: allotNow ? '#34d399' : '#fbbf24', marginBottom: '0.55rem', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                  {allotNow ? <ShieldCheck size={15} /> : <Lock size={15} />}
+                  Client Allotment & Lead Delivery
+                </div>
+                <div style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap' }}>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.8rem', fontWeight: 700, cursor: 'pointer' }}>
+                    <input
+                      type="radio"
+                      name="allotMode"
+                      checked={!allotNow}
+                      onChange={() => setAllotNow(false)}
+                    />
+                    Keep Unallotted (Unclaimed — hold leads until verified claim)
+                  </label>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.8rem', fontWeight: 700, cursor: 'pointer' }}>
+                    <input
+                      type="radio"
+                      name="allotMode"
+                      checked={allotNow}
+                      onChange={() => setAllotNow(true)}
+                    />
+                    Allot to Client Now
+                  </label>
+                </div>
 
-              <div>
-                <label style={{ fontSize: '0.78rem', fontWeight: 700, display: 'block', marginBottom: '0.25rem' }}>Assign Owner User Email *</label>
-                <input
-                  type="email"
-                  required
-                  placeholder="owner@gmail.com (Creates user account if not exists)"
-                  value={newBizOwnerEmail}
-                  onChange={e => setNewBizOwnerEmail(e.target.value)}
-                  style={{
-                    width: '100%',
-                    padding: '0.65rem 0.85rem',
-                    backgroundColor: isDark ? '#0f172a' : '#f8fafc',
-                    border: isDark ? '1px solid rgba(255,255,255,0.1)' : '1px solid #cbd5e1',
-                    borderRadius: '8px',
-                    color: isDark ? '#fff' : '#0f172a',
-                    outline: 'none'
-                  }}
-                />
+                {allotNow && (
+                  <div style={{ marginTop: '0.7rem' }}>
+                    <label style={fieldLabelStyle}>Client Owner Email *</label>
+                    <input
+                      type="email"
+                      required={allotNow}
+                      placeholder="owner@business.com (auto-creates account if new)"
+                      value={newBizOwnerEmail}
+                      onChange={(e) => setNewBizOwnerEmail(e.target.value)}
+                      style={fieldInputStyle}
+                    />
+                  </div>
+                )}
               </div>
 
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
                 <div>
-                  <label style={{ fontSize: '0.78rem', fontWeight: 700, display: 'block', marginBottom: '0.25rem' }}>Category</label>
+                  <label style={fieldLabelStyle}>Business Name *</label>
                   <input
                     type="text"
-                    placeholder="e.g. Taxi Service & Cab Travels"
-                    value={newBizCategory}
-                    onChange={e => setNewBizCategory(e.target.value)}
-                    style={{
-                      width: '100%',
-                      padding: '0.65rem 0.85rem',
-                      backgroundColor: isDark ? '#0f172a' : '#f8fafc',
-                      border: isDark ? '1px solid rgba(255,255,255,0.1)' : '1px solid #cbd5e1',
-                      borderRadius: '8px',
-                      color: isDark ? '#fff' : '#0f172a',
-                      outline: 'none'
-                    }}
+                    required
+                    placeholder="e.g. Apex Soft Skills Academy"
+                    value={newBizName}
+                    onChange={(e) => setNewBizName(e.target.value)}
+                    style={fieldInputStyle}
                   />
                 </div>
-
                 <div>
-                  <label style={{ fontSize: '0.78rem', fontWeight: 700, display: 'block', marginBottom: '0.25rem' }}>City</label>
+                  <label style={fieldLabelStyle}>Category *</label>
                   <select
-                    value={newBizCity}
-                    onChange={e => setNewBizCity(e.target.value)}
-                    style={{
-                      width: '100%',
-                      padding: '0.65rem 0.85rem',
-                      backgroundColor: isDark ? '#0f172a' : '#f8fafc',
-                      border: isDark ? '1px solid rgba(255,255,255,0.1)' : '1px solid #cbd5e1',
-                      borderRadius: '8px',
-                      color: isDark ? '#fff' : '#0f172a',
-                      outline: 'none',
-                      textTransform: 'capitalize'
-                    }}
+                    value={newBizCategory}
+                    onChange={(e) => setNewBizCategory(e.target.value)}
+                    style={fieldInputStyle}
                   >
+                    {dbCategories.map((c) => (
+                      <option key={c.id} value={c.name}>
+                        {c.name}
+                      </option>
+                    ))}
+                    {!dbCategories.some((c) => c.name === newBizCategory) && newBizCategory && (
+                      <option value={newBizCategory}>{newBizCategory}</option>
+                    )}
+                    <option value="General Business">General Business</option>
+                  </select>
+                </div>
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '0.75rem' }}>
+                <div>
+                  <label style={fieldLabelStyle}>City</label>
+                  <select value={newBizCity} onChange={(e) => setNewBizCity(e.target.value)} style={fieldInputStyle}>
                     <option value="tirupati">Tirupati</option>
                     <option value="hyderabad">Hyderabad</option>
                     <option value="vijayawada">Vijayawada</option>
@@ -555,49 +894,118 @@ function BusinessesTab({ businesses, setBusinesses, searchQuery, setSearchQuery,
                     <option value="bangalore">Bangalore</option>
                   </select>
                 </div>
+                <div>
+                  <label style={fieldLabelStyle}>Area / Locality</label>
+                  <input
+                    type="text"
+                    placeholder="e.g. Korlagunta, Renigunta Rd"
+                    value={newBizArea}
+                    onChange={(e) => setNewBizArea(e.target.value)}
+                    style={fieldInputStyle}
+                  />
+                </div>
+                <div>
+                  <label style={fieldLabelStyle}>Phone Number</label>
+                  <input
+                    type="text"
+                    placeholder="+91 98765 43210"
+                    value={newBizPhone}
+                    onChange={(e) => setNewBizPhone(e.target.value)}
+                    style={fieldInputStyle}
+                  />
+                </div>
               </div>
 
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
                 <div>
-                  <label style={{ fontSize: '0.78rem', fontWeight: 700, display: 'block', marginBottom: '0.25rem' }}>Contact Phone</label>
-                  <input
-                    type="tel"
-                    placeholder="9876543210"
-                    value={newBizPhone}
-                    onChange={e => setNewBizPhone(e.target.value)}
-                    style={{
-                      width: '100%',
-                      padding: '0.65rem 0.85rem',
-                      backgroundColor: isDark ? '#0f172a' : '#f8fafc',
-                      border: isDark ? '1px solid rgba(255,255,255,0.1)' : '1px solid #cbd5e1',
-                      borderRadius: '8px',
-                      color: isDark ? '#fff' : '#0f172a',
-                      outline: 'none'
-                    }}
-                  />
-                </div>
-
-                <div>
-                  <label style={{ fontSize: '0.78rem', fontWeight: 700, display: 'block', marginBottom: '0.25rem' }}>Address</label>
+                  <label style={fieldLabelStyle}>WhatsApp Number</label>
                   <input
                     type="text"
-                    placeholder="Address details"
-                    value={newBizAddress}
-                    onChange={e => setNewBizAddress(e.target.value)}
-                    style={{
-                      width: '100%',
-                      padding: '0.65rem 0.85rem',
-                      backgroundColor: isDark ? '#0f172a' : '#f8fafc',
-                      border: isDark ? '1px solid rgba(255,255,255,0.1)' : '1px solid #cbd5e1',
-                      borderRadius: '8px',
-                      color: isDark ? '#fff' : '#0f172a',
-                      outline: 'none'
-                    }}
+                    placeholder="Same as phone if blank"
+                    value={newBizWhatsApp}
+                    onChange={(e) => setNewBizWhatsApp(e.target.value)}
+                    style={fieldInputStyle}
+                  />
+                </div>
+                <div>
+                  <label style={fieldLabelStyle}>Business Email</label>
+                  <input
+                    type="email"
+                    placeholder="info@company.com"
+                    value={newBizEmail}
+                    onChange={(e) => setNewBizEmail(e.target.value)}
+                    style={fieldInputStyle}
                   />
                 </div>
               </div>
 
-              <div style={{ display: 'flex', gap: '0.75rem', justifyContent: 'flex-end', marginTop: '0.75rem' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
+                <div>
+                  <label style={fieldLabelStyle}>Full Address</label>
+                  <input
+                    type="text"
+                    placeholder="Street, Landmark, Tirupati"
+                    value={newBizAddress}
+                    onChange={(e) => setNewBizAddress(e.target.value)}
+                    style={fieldInputStyle}
+                  />
+                </div>
+                <div>
+                  <label style={fieldLabelStyle}>Website URL (Optional)</label>
+                  <input
+                    type="text"
+                    placeholder="https://example.com"
+                    value={newBizWebsite}
+                    onChange={(e) => setNewBizWebsite(e.target.value)}
+                    style={fieldInputStyle}
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label style={fieldLabelStyle}>Business Description</label>
+                <textarea
+                  rows={2}
+                  placeholder="Brief overview of services, experience, and specialization..."
+                  value={newBizDescription}
+                  onChange={(e) => setNewBizDescription(e.target.value)}
+                  style={{ ...fieldInputStyle, resize: 'vertical' }}
+                />
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
+                <div>
+                  <label style={fieldLabelStyle}>Logo URL (Optional)</label>
+                  <input
+                    type="text"
+                    placeholder="https://..."
+                    value={newBizLogoUrl}
+                    onChange={(e) => setNewBizLogoUrl(e.target.value)}
+                    style={fieldInputStyle}
+                  />
+                </div>
+                <div>
+                  <label style={fieldLabelStyle}>Cover Image URL (Optional)</label>
+                  <input
+                    type="text"
+                    placeholder="https://..."
+                    value={newBizCoverUrl}
+                    onChange={(e) => setNewBizCoverUrl(e.target.value)}
+                    style={fieldInputStyle}
+                  />
+                </div>
+              </div>
+
+              <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.82rem', fontWeight: 700, cursor: 'pointer' }}>
+                <input
+                  type="checkbox"
+                  checked={newBizPopular}
+                  onChange={(e) => setNewBizPopular(e.target.checked)}
+                />
+                Feature in Homepage "Popular Businesses" Auto-Scrolling Row
+              </label>
+
+              <div style={{ display: 'flex', gap: '0.75rem', justifyContent: 'flex-end', marginTop: '0.5rem' }}>
                 <button
                   type="button"
                   onClick={() => setShowAddModal(false)}
@@ -606,14 +1014,13 @@ function BusinessesTab({ businesses, setBusinesses, searchQuery, setSearchQuery,
                     borderRadius: '8px',
                     backgroundColor: isDark ? 'rgba(255,255,255,0.08)' : '#f1f5f9',
                     border: 'none',
-                    color: isDark ? '#fff' : '#334155',
+                    color: textMain,
                     cursor: 'pointer',
                     fontWeight: 600
                   }}
                 >
                   Cancel
                 </button>
-
                 <button
                   type="submit"
                   disabled={isCreating}
@@ -625,10 +1032,14 @@ function BusinessesTab({ businesses, setBusinesses, searchQuery, setSearchQuery,
                     color: '#fff',
                     cursor: 'pointer',
                     fontWeight: 800,
-                    boxShadow: '0 4px 14px rgba(37, 99, 235, 0.4)'
+                    boxShadow: '0 4px 14px rgba(37, 99, 235, 0.35)'
                   }}
                 >
-                  {isCreating ? 'Importing...' : '🚀 Import & Assign Business'}
+                  {isCreating
+                    ? 'Saving...'
+                    : allotNow
+                    ? 'Create & Allot Business'
+                    : 'Create Unclaimed Business'}
                 </button>
               </div>
             </form>
@@ -636,104 +1047,113 @@ function BusinessesTab({ businesses, setBusinesses, searchQuery, setSearchQuery,
         </div>
       )}
 
-      {/* 4. Reassign Business Owner Modal */}
+      {/* 4. Reassign / Allot Business Owner Modal */}
       {reassignTarget && (
-        <div style={{
-          position: 'fixed',
-          top: 0, left: 0, right: 0, bottom: 0,
-          backgroundColor: 'rgba(0, 0, 0, 0.75)',
-          backdropFilter: 'blur(4px)',
-          display: 'flex', alignItems: 'center', justifyContent: 'center',
-          zIndex: 9999
-        }}>
-          <div style={{
-            backgroundColor: isDark ? '#1e293b' : '#ffffff',
-            border: isDark ? '1px solid rgba(168, 85, 247, 0.4)' : '1px solid #cbd5e1',
-            borderRadius: '20px',
-            padding: '1.75rem',
-            maxWidth: '460px',
-            width: '90%',
-            boxShadow: '0 25px 50px rgba(0,0,0,0.5)',
-            color: isDark ? '#fff' : '#0f172a'
-          }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.25rem' }}>
+        <div
+          style={{
+            position: 'fixed',
+            top: 0,
+            left: 0,
+            right: 0,
+            bottom: 0,
+            backgroundColor: 'rgba(0, 0, 0, 0.75)',
+            backdropFilter: 'blur(4px)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 9999
+          }}
+        >
+          <div
+            style={{
+              backgroundColor: cardBg,
+              border: isDark ? '1px solid rgba(168, 85, 247, 0.4)' : '1px solid #cbd5e1',
+              borderRadius: '20px',
+              padding: '1.75rem',
+              maxWidth: '470px',
+              width: '90%',
+              boxShadow: '0 25px 50px rgba(0,0,0,0.5)',
+              color: textMain
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
                 <UserPlus size={22} color="#a855f7" />
                 <h3 style={{ fontSize: '1.1rem', fontWeight: 900, margin: 0 }}>
-                  Reassign Business Ownership
+                  {reassignTarget.isAllotted === false ? 'Allot Business to Client' : 'Reassign Business Ownership'}
                 </h3>
               </div>
               <button
+                type="button"
                 onClick={() => setReassignTarget(null)}
-                style={{ backgroundColor: 'transparent', border: 'none', color: isDark ? '#94a3b8' : '#64748b', cursor: 'pointer' }}
+                style={{ backgroundColor: 'transparent', border: 'none', color: textMuted, cursor: 'pointer' }}
               >
                 <X size={20} />
               </button>
             </div>
 
-            <p style={{ fontSize: '0.88rem', color: isDark ? '#cbd5e1' : '#475569', marginBottom: '1rem' }}>
-              Reassigning owner for business: <strong style={{ color: '#38bdf8' }}>"{reassignTarget.name}"</strong>
+            <p style={{ fontSize: '0.86rem', color: textMuted, marginBottom: '1rem' }}>
+              Assigning profile: <strong style={{ color: '#38bdf8' }}>"{reassignTarget.name}"</strong>
+              {reassignTarget.heldLeadsCount > 0 && (
+                <span style={{ display: 'block', marginTop: '0.35rem', color: '#fbbf24', fontWeight: 700 }}>
+                  • {reassignTarget.heldLeadsCount} held lead(s) waiting on this profile.
+                </span>
+              )}
             </p>
 
             {reassignMessage.text && (
-              <div style={{
-                padding: '0.75rem',
-                borderRadius: '8px',
-                marginBottom: '1rem',
-                fontSize: '0.85rem',
-                backgroundColor: reassignMessage.type === 'success' ? 'rgba(52, 211, 153, 0.15)' : 'rgba(239, 68, 68, 0.15)',
-                color: reassignMessage.type === 'success' ? '#34d399' : '#fca5a5',
-                border: reassignMessage.type === 'success' ? '1px solid #34d399' : '1px solid #ef4444'
-              }}>
+              <div
+                style={{
+                  padding: '0.75rem',
+                  borderRadius: '8px',
+                  marginBottom: '1rem',
+                  fontSize: '0.84rem',
+                  backgroundColor: reassignMessage.type === 'success' ? 'rgba(52, 211, 153, 0.15)' : 'rgba(239, 68, 68, 0.15)',
+                  color: reassignMessage.type === 'success' ? '#34d399' : '#fca5a5',
+                  border: reassignMessage.type === 'success' ? '1px solid #34d399' : '1px solid #ef4444'
+                }}
+              >
                 {reassignMessage.text}
               </div>
             )}
 
             <form onSubmit={handleReassignOwner} style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
               <div>
-                <label style={{ fontSize: '0.78rem', fontWeight: 700, display: 'block', marginBottom: '0.25rem' }}>Target User Email *</label>
+                <label style={fieldLabelStyle}>Client Email Address *</label>
                 <input
                   type="email"
                   required
-                  placeholder="Enter registered user email..."
+                  placeholder="client@business.com (auto-creates user if new)"
                   value={targetOwnerEmail}
-                  onChange={e => setTargetOwnerEmail(e.target.value)}
-                  style={{
-                    width: '100%',
-                    padding: '0.65rem 0.85rem',
-                    backgroundColor: isDark ? '#0f172a' : '#f8fafc',
-                    border: isDark ? '1px solid rgba(255,255,255,0.1)' : '1px solid #cbd5e1',
-                    borderRadius: '8px',
-                    color: isDark ? '#fff' : '#0f172a',
-                    outline: 'none'
-                  }}
+                  onChange={(e) => setTargetOwnerEmail(e.target.value)}
+                  style={fieldInputStyle}
                 />
               </div>
 
               {users.length > 0 && (
                 <div>
-                  <label style={{ fontSize: '0.75rem', color: isDark ? '#94a3b8' : '#64748b', display: 'block', marginBottom: '0.25rem' }}>Or pick from existing users:</label>
-                  <select
-                    onChange={e => setTargetOwnerEmail(e.target.value)}
-                    style={{
-                      width: '100%',
-                      padding: '0.6rem 0.85rem',
-                      backgroundColor: isDark ? '#0f172a' : '#f8fafc',
-                      border: isDark ? '1px solid rgba(255,255,255,0.1)' : '1px solid #cbd5e1',
-                      borderRadius: '8px',
-                      color: isDark ? '#fff' : '#0f172a',
-                      fontSize: '0.82rem'
-                    }}
-                  >
+                  <label style={fieldLabelStyle}>Or pick from registered users:</label>
+                  <select onChange={(e) => setTargetOwnerEmail(e.target.value)} style={fieldInputStyle}>
                     <option value="">-- Select Registered User --</option>
-                    {users.map(u => (
-                      <option key={u.id} value={u.email}>{u.name} ({u.email})</option>
+                    {users.map((u) => (
+                      <option key={u.id} value={u.email}>
+                        {u.name} ({u.email})
+                      </option>
                     ))}
                   </select>
                 </div>
               )}
 
-              <div style={{ display: 'flex', gap: '0.75rem', justifyContent: 'flex-end', marginTop: '0.75rem' }}>
+              <label style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', fontSize: '0.8rem', fontWeight: 700, cursor: 'pointer' }}>
+                <input
+                  type="checkbox"
+                  checked={releaseLeadsOnReassign}
+                  onChange={(e) => setReleaseLeadsOnReassign(e.target.checked)}
+                />
+                Release held leads to this client upon allotment
+              </label>
+
+              <div style={{ display: 'flex', gap: '0.75rem', justifyContent: 'flex-end', marginTop: '0.5rem' }}>
                 <button
                   type="button"
                   onClick={() => setReassignTarget(null)}
@@ -742,14 +1162,13 @@ function BusinessesTab({ businesses, setBusinesses, searchQuery, setSearchQuery,
                     borderRadius: '8px',
                     backgroundColor: isDark ? 'rgba(255,255,255,0.08)' : '#f1f5f9',
                     border: 'none',
-                    color: isDark ? '#fff' : '#334155',
+                    color: textMain,
                     cursor: 'pointer',
                     fontWeight: 600
                   }}
                 >
                   Cancel
                 </button>
-
                 <button
                   type="submit"
                   disabled={isReassigning}
@@ -760,11 +1179,10 @@ function BusinessesTab({ businesses, setBusinesses, searchQuery, setSearchQuery,
                     border: 'none',
                     color: '#fff',
                     cursor: 'pointer',
-                    fontWeight: 800,
-                    boxShadow: '0 4px 14px rgba(124, 58, 237, 0.4)'
+                    fontWeight: 800
                   }}
                 >
-                  {isReassigning ? 'Transferring...' : '👤 Reassign Ownership'}
+                  {isReassigning ? 'Assigning...' : 'Allot & Assign Profile'}
                 </button>
               </div>
             </form>
@@ -772,294 +1190,770 @@ function BusinessesTab({ businesses, setBusinesses, searchQuery, setSearchQuery,
         </div>
       )}
 
-      {/* Top Header Bar with Search & Action Buttons */}
-      <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center' }}>
-        <div style={{
-          flex: 1,
-          display: 'flex',
-          alignItems: 'center',
-          gap: '0.75rem',
-          backgroundColor: isDark ? '#1e293b' : '#ffffff',
-          padding: '0.65rem 1rem',
-          borderRadius: '12px',
-          border: isDark ? '1px solid rgba(255,255,255,0.08)' : '1px solid #cbd5e1',
-          boxShadow: isDark ? 'none' : '0 2px 8px rgba(0,0,0,0.03)'
-        }}>
-          <Search size={18} color={isDark ? '#94a3b8' : '#64748b'} />
-          <input
-            type="text"
-            placeholder="Search business name or owner email..."
-            value={searchQuery}
-            onChange={e => setSearchQuery(e.target.value)}
+      {/* 5. Claim Verification Review Modal (GST / Udyam / Labour License) */}
+      {reviewingClaim && (
+        <div
+          style={{
+            position: 'fixed',
+            top: 0,
+            left: 0,
+            right: 0,
+            bottom: 0,
+            backgroundColor: 'rgba(0, 0, 0, 0.78)',
+            backdropFilter: 'blur(5px)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 9999,
+            padding: '1rem'
+          }}
+        >
+          <div
             style={{
+              backgroundColor: cardBg,
+              border: cardBorder,
+              borderRadius: '20px',
+              padding: '1.65rem',
+              maxWidth: '580px',
               width: '100%',
-              backgroundColor: 'transparent',
-              border: 'none',
-              color: isDark ? '#fff' : '#0f172a',
-              outline: 'none',
-              fontSize: '0.9rem'
+              maxHeight: '92vh',
+              overflowY: 'auto',
+              color: textMain
             }}
-          />
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem' }}>
+                <ClipboardCheck size={22} color="#34d399" />
+                <h3 style={{ margin: 0, fontSize: '1.15rem', fontWeight: 900 }}>
+                  Review Business Ownership Claim
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setReviewingClaim(null)}
+                style={{ background: 'none', border: 'none', color: textMuted, cursor: 'pointer' }}
+              >
+                <X size={20} />
+              </button>
+            </div>
+
+            {reviewFeedback.text && (
+              <div
+                style={{
+                  padding: '0.75rem',
+                  borderRadius: '8px',
+                  marginBottom: '1rem',
+                  fontSize: '0.84rem',
+                  backgroundColor: reviewFeedback.type === 'success' ? 'rgba(52, 211, 153, 0.15)' : 'rgba(239, 68, 68, 0.15)',
+                  color: reviewFeedback.type === 'success' ? '#34d399' : '#fca5a5',
+                  border: reviewFeedback.type === 'success' ? '1px solid #34d399' : '1px solid #ef4444'
+                }}
+              >
+                {reviewFeedback.text}
+              </div>
+            )}
+
+            <div style={{ padding: '1rem', borderRadius: '12px', backgroundColor: inputBg, border: inputBorder, marginBottom: '1rem', display: 'flex', flexDirection: 'column', gap: '0.45rem', fontSize: '0.84rem' }}>
+              <div><strong>Business:</strong> {reviewingClaim.businessName}</div>
+              <div><strong>Applicant:</strong> {reviewingClaim.applicantName} ({reviewingClaim.roleInBusiness || 'Owner'})</div>
+              <div><strong>Contact:</strong> {reviewingClaim.applicantPhone} {reviewingClaim.applicantEmail ? `• ${reviewingClaim.applicantEmail}` : ''}</div>
+              <div>
+                <strong>Document Proof:</strong>{' '}
+                <span style={{ color: '#818cf8', fontWeight: 700 }}>
+                  {DOC_TYPE_LABELS[reviewingClaim.documentType] || reviewingClaim.documentType}
+                </span>
+                {reviewingClaim.documentNumber && ` — Reg #: ${reviewingClaim.documentNumber}`}
+              </div>
+              {reviewingClaim.heldLeadsCount > 0 && (
+                <div style={{ color: '#fbbf24', fontWeight: 700 }}>
+                  Held Leads Waiting: {reviewingClaim.heldLeadsCount}
+                </div>
+              )}
+              {reviewingClaim.documentUrl && (
+                <div style={{ marginTop: '0.35rem' }}>
+                  <a
+                    href={reviewingClaim.documentUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '0.4rem',
+                      padding: '0.45rem 0.85rem',
+                      borderRadius: '8px',
+                      backgroundColor: 'rgba(56, 189, 248, 0.15)',
+                      border: '1px solid rgba(56, 189, 248, 0.4)',
+                      color: '#38bdf8',
+                      fontWeight: 700,
+                      fontSize: '0.8rem',
+                      textDecoration: 'none'
+                    }}
+                  >
+                    <FileText size={14} /> Open Uploaded Proof Document <ExternalLink size={13} />
+                  </a>
+                </div>
+              )}
+            </div>
+
+            {reviewingClaim.status === 'PENDING' ? (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+                <div>
+                  <label style={fieldLabelStyle}>Assign Profile to Client Email (for Approval) *</label>
+                  <input
+                    type="email"
+                    placeholder="client@business.com (auto-creates BUSINESS_OWNER account if new)"
+                    value={reviewAssignEmail}
+                    onChange={(e) => setReviewAssignEmail(e.target.value)}
+                    style={fieldInputStyle}
+                  />
+                </div>
+
+                <label style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', fontSize: '0.82rem', fontWeight: 700, cursor: 'pointer' }}>
+                  <input
+                    type="checkbox"
+                    checked={reviewReleaseLeads}
+                    onChange={(e) => setReviewReleaseLeads(e.target.checked)}
+                  />
+                  Release held leads ({reviewingClaim.heldLeadsCount || 0}) to client upon approval
+                </label>
+
+                <div>
+                  <label style={fieldLabelStyle}>Rejection Reason (only if rejecting)</label>
+                  <input
+                    type="text"
+                    placeholder="e.g. GST document name does not match business name"
+                    value={reviewRejectReason}
+                    onChange={(e) => setReviewRejectReason(e.target.value)}
+                    style={fieldInputStyle}
+                  />
+                </div>
+
+                <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.65rem', marginTop: '0.4rem' }}>
+                  <button
+                    type="button"
+                    disabled={reviewSubmitting}
+                    onClick={() => handleVerifyClaim('REJECT')}
+                    style={{
+                      padding: '0.6rem 1.15rem',
+                      borderRadius: '9px',
+                      backgroundColor: 'rgba(239, 68, 68, 0.15)',
+                      border: '1px solid rgba(239, 68, 68, 0.4)',
+                      color: '#f87171',
+                      fontWeight: 800,
+                      fontSize: '0.84rem',
+                      cursor: 'pointer',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '0.35rem'
+                    }}
+                  >
+                    <XCircle size={15} /> Reject Claim
+                  </button>
+                  <button
+                    type="button"
+                    disabled={reviewSubmitting}
+                    onClick={() => handleVerifyClaim('APPROVE')}
+                    style={{
+                      padding: '0.6rem 1.35rem',
+                      borderRadius: '9px',
+                      backgroundColor: '#10b981',
+                      border: 'none',
+                      color: '#fff',
+                      fontWeight: 800,
+                      fontSize: '0.84rem',
+                      cursor: 'pointer',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '0.35rem'
+                    }}
+                  >
+                    <CheckCircle2 size={15} /> Approve &amp; Assign Business
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div style={{ fontSize: '0.84rem', color: textMuted }}>
+                Status: <strong style={{ color: reviewingClaim.status === 'APPROVED' ? '#34d399' : '#f87171' }}>{reviewingClaim.status}</strong>
+                {reviewingClaim.rejectionReason && ` — ${reviewingClaim.rejectionReason}`}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Sub-Navigation Bar: Business Directory vs Claim Verification Queue */}
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.75rem' }}>
+        <div style={{ display: 'flex', gap: '0.5rem' }}>
+          <button
+            type="button"
+            onClick={() => setSubView('DIRECTORY')}
+            style={{
+              padding: '0.55rem 1.05rem',
+              borderRadius: '10px',
+              border: subView === 'DIRECTORY' ? '1px solid #6366f1' : cardBorder,
+              backgroundColor: subView === 'DIRECTORY' ? 'rgba(99, 102, 241, 0.16)' : cardBg,
+              color: subView === 'DIRECTORY' ? '#818cf8' : textMuted,
+              fontWeight: 800,
+              fontSize: '0.84rem',
+              cursor: 'pointer',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '0.45rem'
+            }}
+          >
+            <Building2 size={15} /> All Businesses ({businesses.length})
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setSubView('CLAIMS');
+              fetchClaims();
+            }}
+            style={{
+              padding: '0.55rem 1.05rem',
+              borderRadius: '10px',
+              border: subView === 'CLAIMS' ? '1px solid #f59e0b' : cardBorder,
+              backgroundColor: subView === 'CLAIMS' ? 'rgba(245, 158, 11, 0.16)' : cardBg,
+              color: subView === 'CLAIMS' ? '#fbbf24' : textMuted,
+              fontWeight: 800,
+              fontSize: '0.84rem',
+              cursor: 'pointer',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '0.45rem'
+            }}
+          >
+            <ShieldAlert size={15} /> Claim Verification Queue
+            {pendingClaimsCount > 0 && (
+              <span style={{ backgroundColor: '#ef4444', color: '#fff', fontSize: '0.7rem', fontWeight: 900, padding: '0.08rem 0.45rem', borderRadius: '10px' }}>
+                {pendingClaimsCount}
+              </span>
+            )}
+          </button>
         </div>
 
-        <button
-          onClick={() => {
-            setWizardBusinessId('NEW');
-            setShowWizardModal(true);
-          }}
-          style={{
-            padding: '0.65rem 1.25rem',
-            backgroundColor: '#7c3aed',
-            color: '#ffffff',
-            border: 'none',
-            borderRadius: '12px',
-            fontWeight: 800,
-            fontSize: '0.88rem',
-            cursor: 'pointer',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '0.4rem',
-            boxShadow: '0 4px 14px rgba(124, 58, 237, 0.35)',
-            whiteSpace: 'nowrap'
-          }}
-        >
-          <Wand2 size={18} /> Launch Onboarding Wizard
-        </button>
+        {/* Action Buttons */}
+        <div style={{ display: 'flex', gap: '0.55rem', flexWrap: 'wrap' }}>
+          <button
+            type="button"
+            onClick={() => openAddModal('SCRATCH')}
+            style={{
+              padding: '0.58rem 1.05rem',
+              backgroundColor: '#10b981',
+              color: '#ffffff',
+              border: 'none',
+              borderRadius: '10px',
+              fontWeight: 800,
+              fontSize: '0.83rem',
+              cursor: 'pointer',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '0.35rem'
+            }}
+          >
+            <Plus size={16} /> Add From Scratch
+          </button>
 
-        <button
-          onClick={() => setShowAddModal(true)}
-          style={{
-            padding: '0.65rem 1.25rem',
-            backgroundColor: '#2563eb',
-            color: '#ffffff',
-            border: 'none',
-            borderRadius: '12px',
-            fontWeight: 800,
-            fontSize: '0.88rem',
-            cursor: 'pointer',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '0.4rem',
-            boxShadow: '0 4px 14px rgba(37, 99, 235, 0.35)',
-            whiteSpace: 'nowrap'
-          }}
-        >
-          <Plus size={18} /> Quick Import & Assign
-        </button>
+          <button
+            type="button"
+            onClick={() => openAddModal('GOOGLE_PLACES')}
+            style={{
+              padding: '0.58rem 1.05rem',
+              backgroundColor: '#2563eb',
+              color: '#ffffff',
+              border: 'none',
+              borderRadius: '10px',
+              fontWeight: 800,
+              fontSize: '0.83rem',
+              cursor: 'pointer',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '0.35rem'
+            }}
+          >
+            <Sparkles size={15} /> Import via Google Places
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setWizardBusinessId('NEW');
+              setShowWizardModal(true);
+            }}
+            style={{
+              padding: '0.58rem 1rem',
+              backgroundColor: '#7c3aed',
+              color: '#ffffff',
+              border: 'none',
+              borderRadius: '10px',
+              fontWeight: 800,
+              fontSize: '0.83rem',
+              cursor: 'pointer',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '0.35rem'
+            }}
+          >
+            <Wand2 size={15} /> Wizard
+          </button>
+        </div>
       </div>
 
-      {/* Businesses Directory Table */}
-      <div style={{
-        backgroundColor: isDark ? '#1e293b' : '#ffffff',
-        border: isDark ? '1px solid rgba(255,255,255,0.08)' : '1px solid #e2e8f0',
-        borderRadius: '14px',
-        overflowX: 'auto',
-        padding: 0,
-        boxShadow: isDark ? 'none' : '0 4px 15px rgba(0,0,0,0.03)'
-      }}>
-        <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.88rem' }}>
-          <thead>
-            <tr style={{
-              borderBottom: isDark ? '1px solid rgba(255,255,255,0.08)' : '1px solid #e2e8f0',
-              color: isDark ? '#94a3b8' : '#475569',
-              backgroundColor: isDark ? 'rgba(15, 23, 42, 0.5)' : '#f8fafc'
-            }}>
-              <th style={{ padding: '0.85rem 1rem' }}>Business Name</th>
-              <th style={{ padding: '0.85rem 1rem' }}>Owner User</th>
-              <th style={{ padding: '0.85rem 1rem' }}>Locations</th>
-              <th style={{ padding: '0.85rem 1rem' }}>Builder Tier</th>
-              <th style={{ padding: '0.85rem 1rem' }}>Status</th>
-              <th style={{ padding: '0.85rem 1rem', textAlign: 'right' }}>Actions (Wizard / Assign / Live / Delete)</th>
-            </tr>
-          </thead>
-          <tbody>
-            {filteredBusinesses.map(bus => {
-              const currentStatus = bus.status || 'LIVE';
+      {/* VIEW A: BUSINESS DIRECTORY */}
+      {subView === 'DIRECTORY' && (
+        <>
+          {/* Search + Allotment Filter Bar */}
+          <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center', flexWrap: 'wrap' }}>
+            <div
+              style={{
+                flex: '1 1 260px',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.65rem',
+                backgroundColor: cardBg,
+                padding: '0.6rem 0.95rem',
+                borderRadius: '12px',
+                border: cardBorder
+              }}
+            >
+              <Search size={17} color={textMuted} />
+              <input
+                type="text"
+                placeholder="Search business name, category, or client email..."
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                style={{
+                  width: '100%',
+                  backgroundColor: 'transparent',
+                  border: 'none',
+                  color: textMain,
+                  outline: 'none',
+                  fontSize: '0.88rem'
+                }}
+              />
+            </div>
 
-              return (
-                <tr key={bus.id} style={{ borderBottom: isDark ? '1px solid rgba(255,255,255,0.04)' : '1px solid #f1f5f9' }}>
-                  <td style={{ padding: '0.85rem 1rem' }}>
-                    <strong style={{ color: isDark ? '#fff' : '#0f172a', display: 'block' }}>{bus.name}</strong>
-                    <span style={{ color: isDark ? '#94a3b8' : '#64748b', fontSize: '0.78rem' }}>ID: {bus.id}</span>
-                  </td>
-                  <td style={{ padding: '0.85rem 1rem' }}>
-                    <span style={{ color: isDark ? '#cbd5e1' : '#334155', display: 'block', fontWeight: 700 }}>{bus.owner?.name || 'Unassigned'}</span>
-                    <span style={{ color: isDark ? '#38bdf8' : '#2563eb', fontSize: '0.78rem', fontWeight: 600 }}>{bus.owner?.email || 'N/A'}</span>
-                  </td>
-                  <td style={{ padding: '0.85rem 1rem', color: isDark ? '#cbd5e1' : '#334155' }}>{bus._count?.locations || 0}</td>
-                  
-                  {/* Builder Tier Badge */}
-                  <td style={{ padding: '0.85rem 1rem' }}>
+            <div style={{ display: 'flex', gap: '0.35rem', flexWrap: 'wrap' }}>
+              {[
+                { id: 'ALL', label: `All (${businesses.length})` },
+                { id: 'ALLOTTED', label: `Allotted (${businesses.filter((b) => b.isAllotted !== false).length})` },
+                { id: 'UNCLAIMED', label: `Unclaimed (${businesses.filter((b) => b.isAllotted === false && b.claimStatus !== 'CLAIM_PENDING').length})` },
+                { id: 'CLAIM_PENDING', label: `Claim Pending (${businesses.filter((b) => b.claimStatus === 'CLAIM_PENDING').length})` }
+              ].map((pill) => (
+                <button
+                  key={pill.id}
+                  type="button"
+                  onClick={() => setAllotmentFilter(pill.id)}
+                  style={{
+                    padding: '0.45rem 0.8rem',
+                    borderRadius: '9px',
+                    border: allotmentFilter === pill.id ? '1px solid #38bdf8' : cardBorder,
+                    backgroundColor: allotmentFilter === pill.id ? 'rgba(56, 189, 248, 0.14)' : cardBg,
+                    color: allotmentFilter === pill.id ? '#38bdf8' : textMuted,
+                    fontSize: '0.76rem',
+                    fontWeight: 700,
+                    cursor: 'pointer'
+                  }}
+                >
+                  {pill.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Businesses Table */}
+          <div
+            style={{
+              backgroundColor: cardBg,
+              border: cardBorder,
+              borderRadius: '14px',
+              overflowX: 'auto'
+            }}
+          >
+            <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.86rem' }}>
+              <thead>
+                <tr
+                  style={{
+                    borderBottom: cardBorder,
+                    color: textMuted,
+                    backgroundColor: isDark ? 'rgba(15, 23, 42, 0.5)' : '#f8fafc'
+                  }}
+                >
+                  <th style={{ padding: '0.85rem 1rem' }}>Business & Category</th>
+                  <th style={{ padding: '0.85rem 1rem' }}>Allotment / Client</th>
+                  <th style={{ padding: '0.85rem 1rem' }}>Hero Popular</th>
+                  <th style={{ padding: '0.85rem 1rem' }}>Builder Tier</th>
+                  <th style={{ padding: '0.85rem 1rem' }}>Status</th>
+                  <th style={{ padding: '0.85rem 1rem', textAlign: 'right' }}>Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filteredBusinesses.map((bus) => {
+                  const currentStatus = bus.status || 'LIVE';
+                  const isAllotted = bus.isAllotted !== false;
+                  const claimStatus = bus.claimStatus || (isAllotted ? 'CLAIMED' : 'UNCLAIMED');
+
+                  return (
+                    <tr key={bus.id} style={{ borderBottom: isDark ? '1px solid rgba(255,255,255,0.04)' : '1px solid #f1f5f9' }}>
+                      <td style={{ padding: '0.85rem 1rem' }}>
+                        <strong style={{ color: textMain, display: 'block' }}>{bus.name}</strong>
+                        <div style={{ display: 'flex', gap: '0.4rem', alignItems: 'center', marginTop: '0.2rem', flexWrap: 'wrap' }}>
+                          <span style={{ color: '#818cf8', fontSize: '0.74rem', fontWeight: 700 }}>
+                            {bus.category || 'General Business'}
+                          </span>
+                          <span style={{ color: textMuted, fontSize: '0.7rem' }}>
+                            • {bus.sourceType === 'SCRATCH' ? 'Manual' : bus.sourceType === 'GOOGLE_PLACES' ? 'Google Places' : 'Organic'}
+                          </span>
+                        </div>
+                      </td>
+
+                      <td style={{ padding: '0.85rem 1rem' }}>
+                        {isAllotted ? (
+                          <div>
+                            <span style={{ fontSize: '0.7rem', fontWeight: 800, padding: '0.12rem 0.45rem', borderRadius: '6px', backgroundColor: 'rgba(16, 185, 129, 0.16)', color: '#34d399', display: 'inline-block', marginBottom: '0.2rem' }}>
+                              ✓ Allotted
+                            </span>
+                            <div style={{ fontWeight: 700, fontSize: '0.82rem', color: textMain }}>{bus.owner?.name || 'Client'}</div>
+                            <div style={{ color: isDark ? '#38bdf8' : '#2563eb', fontSize: '0.75rem' }}>{bus.owner?.email || 'N/A'}</div>
+                          </div>
+                        ) : (
+                          <div>
+                            <span
+                              style={{
+                                fontSize: '0.7rem',
+                                fontWeight: 800,
+                                padding: '0.14rem 0.5rem',
+                                borderRadius: '6px',
+                                backgroundColor: claimStatus === 'CLAIM_PENDING' ? 'rgba(56, 189, 248, 0.18)' : 'rgba(245, 158, 11, 0.18)',
+                                color: claimStatus === 'CLAIM_PENDING' ? '#38bdf8' : '#fbbf24',
+                                display: 'inline-block'
+                              }}
+                            >
+                              {claimStatus === 'CLAIM_PENDING' ? '⏳ Claim Under Review' : '🔒 Unclaimed (Leads Held)'}
+                            </span>
+                            {bus.heldLeadsCount > 0 && (
+                              <div style={{ fontSize: '0.73rem', color: '#fbbf24', fontWeight: 700, marginTop: '0.25rem' }}>
+                                {bus.heldLeadsCount} lead(s) held in ManaCity
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </td>
+
+                      <td style={{ padding: '0.85rem 1rem' }}>
+                        <button
+                          type="button"
+                          onClick={() => handleTogglePopular(bus)}
+                          style={{
+                            padding: '0.25rem 0.6rem',
+                            borderRadius: '10px',
+                            border: bus.isPopular ? '1px solid rgba(245,158,11,0.5)' : inputBorder,
+                            backgroundColor: bus.isPopular ? 'rgba(245, 158, 11, 0.16)' : 'transparent',
+                            color: bus.isPopular ? '#fbbf24' : textMuted,
+                            fontSize: '0.73rem',
+                            fontWeight: 800,
+                            cursor: 'pointer',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '0.25rem'
+                          }}
+                        >
+                          <Star size={12} fill={bus.isPopular ? '#fbbf24' : 'none'} />
+                          {bus.isPopular ? 'Popular' : 'Pin'}
+                        </button>
+                      </td>
+
+                      <td style={{ padding: '0.85rem 1rem' }}>
+                        <button
+                          type="button"
+                          onClick={() => handleToggleBuilderAccess(bus)}
+                          style={{
+                            padding: '0.25rem 0.6rem',
+                            borderRadius: '10px',
+                            fontSize: '0.72rem',
+                            fontWeight: 800,
+                            border: 'none',
+                            cursor: 'pointer',
+                            backgroundColor: bus.hasAdvancedBuilder ? 'rgba(99, 102, 241, 0.18)' : 'rgba(148, 163, 184, 0.15)',
+                            color: bus.hasAdvancedBuilder ? '#818cf8' : textMuted
+                          }}
+                        >
+                          {bus.hasAdvancedBuilder ? '✨ PRO' : 'FREE'}
+                        </button>
+                      </td>
+
+                      <td style={{ padding: '0.85rem 1rem' }}>
+                        <span
+                          style={{
+                            padding: '0.2rem 0.55rem',
+                            borderRadius: '6px',
+                            fontSize: '0.73rem',
+                            fontWeight: 800,
+                            backgroundColor: currentStatus === 'LIVE' ? 'rgba(16, 185, 129, 0.2)' : 'rgba(239, 68, 68, 0.2)',
+                            color: currentStatus === 'LIVE' ? '#34d399' : '#ef4444'
+                          }}
+                        >
+                          ● {currentStatus}
+                        </span>
+                      </td>
+
+                      <td style={{ padding: '0.85rem 1rem', textAlign: 'right' }}>
+                        <div style={{ display: 'flex', gap: '0.4rem', justifyContent: 'flex-end', alignItems: 'center', flexWrap: 'wrap' }}>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setReassignTarget(bus);
+                              setTargetOwnerEmail(isAllotted ? (bus.owner?.email || '') : '');
+                            }}
+                            style={{
+                              padding: '0.32rem 0.6rem',
+                              backgroundColor: isAllotted ? 'rgba(56, 189, 248, 0.14)' : 'rgba(16, 185, 129, 0.16)',
+                              border: isAllotted ? '1px solid rgba(56, 189, 248, 0.35)' : '1px solid rgba(16, 185, 129, 0.45)',
+                              color: isAllotted ? '#38bdf8' : '#34d399',
+                              borderRadius: '6px',
+                              cursor: 'pointer',
+                              fontSize: '0.74rem',
+                              fontWeight: 700,
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '0.3rem'
+                            }}
+                          >
+                            <UserPlus size={12} /> {isAllotted ? 'Reassign' : 'Allot Client'}
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setWizardBusinessId(bus.id);
+                              setShowWizardModal(true);
+                            }}
+                            style={{
+                              padding: '0.32rem 0.6rem',
+                              backgroundColor: 'rgba(124, 58, 237, 0.14)',
+                              border: '1px solid rgba(124, 58, 237, 0.35)',
+                              color: '#c084fc',
+                              borderRadius: '6px',
+                              cursor: 'pointer',
+                              fontSize: '0.74rem',
+                              fontWeight: 700,
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '0.3rem'
+                            }}
+                          >
+                            <Wand2 size={12} /> Edit
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => handleStatusChange(bus.id, currentStatus === 'DISABLED' ? 'LIVE' : 'DISABLED')}
+                            style={{
+                              padding: '0.32rem 0.55rem',
+                              backgroundColor: currentStatus === 'DISABLED' ? 'rgba(16, 185, 129, 0.15)' : 'rgba(245, 158, 11, 0.15)',
+                              border: currentStatus === 'DISABLED' ? '1px solid rgba(16, 185, 129, 0.3)' : '1px solid rgba(245, 158, 11, 0.3)',
+                              color: currentStatus === 'DISABLED' ? '#34d399' : '#fbbf24',
+                              borderRadius: '6px',
+                              cursor: 'pointer',
+                              fontSize: '0.74rem',
+                              fontWeight: 700,
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '0.25rem'
+                            }}
+                          >
+                            <Power size={12} /> {currentStatus === 'DISABLED' ? 'Live' : 'Pause'}
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => setDeleteTarget({ id: bus.id, name: bus.name })}
+                            style={{
+                              padding: '0.32rem 0.5rem',
+                              backgroundColor: 'rgba(239, 68, 68, 0.15)',
+                              border: '1px solid rgba(239, 68, 68, 0.3)',
+                              color: '#f87171',
+                              borderRadius: '6px',
+                              cursor: 'pointer'
+                            }}
+                            title="Delete Business"
+                          >
+                            <Trash2 size={13} />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
+
+      {/* VIEW B: CLAIM VERIFICATION QUEUE */}
+      {subView === 'CLAIMS' && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.5rem' }}>
+            <div style={{ display: 'flex', gap: '0.4rem' }}>
+              {['PENDING', 'APPROVED', 'REJECTED', 'ALL'].map((st) => (
+                <button
+                  key={st}
+                  type="button"
+                  onClick={() => setClaimStatusFilter(st)}
+                  style={{
+                    padding: '0.45rem 0.85rem',
+                    borderRadius: '9px',
+                    border: claimStatusFilter === st ? '1px solid #6366f1' : cardBorder,
+                    backgroundColor: claimStatusFilter === st ? 'rgba(99,102,241,0.16)' : cardBg,
+                    color: claimStatusFilter === st ? '#818cf8' : textMuted,
+                    fontSize: '0.78rem',
+                    fontWeight: 700,
+                    cursor: 'pointer'
+                  }}
+                >
+                  {st} ({st === 'ALL' ? claims.length : claims.filter((c) => c.status === st).length})
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              onClick={fetchClaims}
+              style={{
+                padding: '0.45rem 0.85rem',
+                borderRadius: '9px',
+                border: cardBorder,
+                backgroundColor: cardBg,
+                color: textMain,
+                fontSize: '0.78rem',
+                fontWeight: 700,
+                cursor: 'pointer',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '0.35rem'
+              }}
+            >
+              <RefreshCw size={13} /> Refresh Queue
+            </button>
+          </div>
+
+          {claimsLoading ? (
+            <div style={{ padding: '2.5rem', textAlign: 'center', color: textMuted }}>Loading claim requests...</div>
+          ) : filteredClaims.length === 0 ? (
+            <div style={{ backgroundColor: cardBg, border: cardBorder, borderRadius: '14px', padding: '2.5rem', textAlign: 'center', color: textMuted }}>
+              No claim requests in <strong>{claimStatusFilter}</strong> status.
+            </div>
+          ) : (
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(360px, 1fr))', gap: '1rem' }}>
+              {filteredClaims.map((claim) => (
+                <div
+                  key={claim.id}
+                  style={{
+                    backgroundColor: cardBg,
+                    border: claim.status === 'PENDING' ? '1px solid rgba(245, 158, 11, 0.4)' : cardBorder,
+                    borderRadius: '14px',
+                    padding: '1.15rem',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    justifyContent: 'space-between',
+                    gap: '0.85rem'
+                  }}
+                >
+                  <div>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '0.5rem', marginBottom: '0.5rem' }}>
+                      <div>
+                        <div style={{ fontWeight: 900, fontSize: '1rem', color: textMain }}>{claim.businessName}</div>
+                        <div style={{ fontSize: '0.74rem', color: textMuted }}>
+                          Submitted {new Date(claim.createdAt).toLocaleDateString()}
+                        </div>
+                      </div>
+                      <span
+                        style={{
+                          fontSize: '0.7rem',
+                          fontWeight: 800,
+                          padding: '0.18rem 0.55rem',
+                          borderRadius: '8px',
+                          backgroundColor:
+                            claim.status === 'APPROVED'
+                              ? 'rgba(16,185,129,0.16)'
+                              : claim.status === 'REJECTED'
+                              ? 'rgba(239,68,68,0.16)'
+                              : 'rgba(245,158,11,0.16)',
+                          color:
+                            claim.status === 'APPROVED'
+                              ? '#34d399'
+                              : claim.status === 'REJECTED'
+                              ? '#f87171'
+                              : '#fbbf24'
+                        }}
+                      >
+                        {claim.status}
+                      </span>
+                    </div>
+
+                    <div style={{ fontSize: '0.82rem', color: textMuted, display: 'flex', flexDirection: 'column', gap: '0.28rem' }}>
+                      <div><strong style={{ color: textMain }}>Applicant:</strong> {claim.applicantName} ({claim.roleInBusiness || 'Owner'})</div>
+                      <div><strong style={{ color: textMain }}>Phone:</strong> {claim.applicantPhone}</div>
+                      {claim.applicantEmail && <div><strong style={{ color: textMain }}>Email:</strong> {claim.applicantEmail}</div>}
+                      <div>
+                        <strong style={{ color: textMain }}>Proof:</strong>{' '}
+                        <span style={{ color: '#818cf8', fontWeight: 700 }}>{DOC_TYPE_LABELS[claim.documentType] || claim.documentType}</span>
+                        {claim.documentNumber ? ` (${claim.documentNumber})` : ''}
+                      </div>
+                      {claim.heldLeadsCount > 0 && (
+                        <div style={{ color: '#fbbf24', fontWeight: 700 }}>
+                          {claim.heldLeadsCount} held lead(s) awaiting assignment
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem', paddingTop: '0.75rem', borderTop: isDark ? '1px solid rgba(255,255,255,0.06)' : '1px solid #f1f5f9' }}>
+                    {claim.documentUrl ? (
+                      <a
+                        href={claim.documentUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '0.35rem',
+                          fontSize: '0.78rem',
+                          fontWeight: 700,
+                          color: '#38bdf8',
+                          textDecoration: 'none'
+                        }}
+                      >
+                        <FileText size={14} /> View Document <ExternalLink size={12} />
+                      </a>
+                    ) : (
+                      <span style={{ fontSize: '0.75rem', color: textMuted }}>No file</span>
+                    )}
+
                     <button
                       type="button"
-                      onClick={() => handleToggleBuilderAccess(bus)}
+                      onClick={() => openClaimReview(claim)}
                       style={{
-                        padding: '0.25rem 0.65rem',
-                        borderRadius: '12px',
-                        fontSize: '0.74rem',
-                        fontWeight: 800,
+                        padding: '0.45rem 0.9rem',
+                        borderRadius: '8px',
                         border: 'none',
-                        cursor: 'pointer',
-                        backgroundColor: bus.hasAdvancedBuilder ? 'rgba(99, 102, 241, 0.18)' : 'rgba(148, 163, 184, 0.15)',
-                        color: bus.hasAdvancedBuilder ? '#818cf8' : (isDark ? '#94a3b8' : '#64748b')
+                        backgroundColor: claim.status === 'PENDING' ? '#10b981' : '#334155',
+                        color: '#fff',
+                        fontSize: '0.78rem',
+                        fontWeight: 800,
+                        cursor: 'pointer'
                       }}
                     >
-                      {bus.hasAdvancedBuilder ? '✨ PRO BUILDER' : '🔒 FREE TIER'}
+                      {claim.status === 'PENDING' ? 'Review & Assign' : 'View Details'}
                     </button>
-                  </td>
-
-                  {/* Status Badge */}
-                  <td style={{ padding: '0.85rem 1rem' }}>
-                    <span style={{
-                      padding: '0.2rem 0.6rem',
-                      borderRadius: '6px',
-                      fontSize: '0.75rem',
-                      fontWeight: 800,
-                      backgroundColor: currentStatus === 'LIVE' ? 'rgba(16, 185, 129, 0.2)' : 'rgba(239, 68, 68, 0.2)',
-                      color: currentStatus === 'LIVE' ? '#34d399' : '#ef4444'
-                    }}>
-                      ● {currentStatus}
-                    </span>
-                  </td>
-
-                  {/* Actions Bar */}
-                  <td style={{ padding: '0.85rem 1rem', textAlign: 'right' }}>
-                    <div style={{ display: 'flex', gap: '0.5rem', justifyContent: 'flex-end', alignItems: 'center' }}>
-                      
-                      {/* Toggle Modular Builder Feature */}
-                      <button
-                        type="button"
-                        onClick={() => handleToggleBuilderAccess(bus)}
-                        title={bus.hasAdvancedBuilder ? 'Revoke Modular Builder Access' : 'Grant Full Modular Builder Access'}
-                        style={{
-                          padding: '0.35rem 0.65rem',
-                          backgroundColor: bus.hasAdvancedBuilder ? 'rgba(99, 102, 241, 0.15)' : 'rgba(16, 185, 129, 0.15)',
-                          border: bus.hasAdvancedBuilder ? '1px solid rgba(99, 102, 241, 0.4)' : '1px solid rgba(16, 185, 129, 0.4)',
-                          color: bus.hasAdvancedBuilder ? '#a5b4fc' : '#34d399',
-                          borderRadius: '6px',
-                          cursor: 'pointer',
-                          fontSize: '0.75rem',
-                          fontWeight: 700,
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: '0.35rem'
-                        }}
-                      >
-                        {bus.hasAdvancedBuilder ? '✨ Pro Active' : '⚡ Grant Pro'}
-                      </button>
-
-                      {/* Onboarding Wizard Action Button */}
-                      <button
-                        onClick={() => {
-                          setWizardBusinessId(bus.id);
-                          setShowWizardModal(true);
-                        }}
-                        style={{
-                          padding: '0.35rem 0.65rem',
-                          backgroundColor: 'rgba(124, 58, 237, 0.15)',
-                          border: '1px solid rgba(124, 58, 237, 0.3)',
-                          color: '#c084fc',
-                          borderRadius: '6px',
-                          cursor: 'pointer',
-                          fontSize: '0.75rem',
-                          fontWeight: 700,
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: '0.35rem'
-                        }}
-                      >
-                        <Wand2 size={13} /> Onboarding Wizard
-                      </button>
-
-                      {/* Reassign Owner Button */}
-                      <button
-                        onClick={() => {
-                          setReassignTarget(bus);
-                          setTargetOwnerEmail(bus.owner?.email || '');
-                        }}
-                        style={{
-                          padding: '0.35rem 0.65rem',
-                          backgroundColor: 'rgba(56, 189, 248, 0.15)',
-                          border: '1px solid rgba(56, 189, 248, 0.3)',
-                          color: '#38bdf8',
-                          borderRadius: '6px',
-                          cursor: 'pointer',
-                          fontSize: '0.75rem',
-                          fontWeight: 700,
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: '0.35rem'
-                        }}
-                      >
-                        <UserPlus size={13} /> Reassign Owner
-                      </button>
-
-                      {currentStatus === 'DISABLED' ? (
-                        <button
-                          onClick={() => handleStatusChange(bus.id, 'LIVE')}
-                          style={{
-                            padding: '0.35rem 0.65rem',
-                            backgroundColor: 'rgba(16, 185, 129, 0.15)',
-                            border: '1px solid rgba(16, 185, 129, 0.3)',
-                            color: '#34d399',
-                            borderRadius: '6px',
-                            cursor: 'pointer',
-                            fontSize: '0.75rem',
-                            fontWeight: 700,
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: '0.35rem'
-                          }}
-                        >
-                          <Power size={13} /> Make Live
-                        </button>
-                      ) : (
-                        <button
-                          onClick={() => handleStatusChange(bus.id, 'DISABLED')}
-                          style={{
-                            padding: '0.35rem 0.65rem',
-                            backgroundColor: 'rgba(245, 158, 11, 0.15)',
-                            border: '1px solid rgba(245, 158, 11, 0.3)',
-                            color: '#fbbf24',
-                            borderRadius: '6px',
-                            cursor: 'pointer',
-                            fontSize: '0.75rem',
-                            fontWeight: 700,
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: '0.35rem'
-                          }}
-                        >
-                          <Power size={13} /> Disable
-                        </button>
-                      )}
-
-                      <button
-                        onClick={() => setDeleteTarget({ id: bus.id, name: bus.name })}
-                        style={{
-                          padding: '0.35rem 0.65rem',
-                          backgroundColor: 'rgba(239, 68, 68, 0.15)',
-                          border: '1px solid rgba(239, 68, 68, 0.3)',
-                          color: '#f87171',
-                          borderRadius: '6px',
-                          cursor: 'pointer',
-                          fontSize: '0.75rem',
-                          fontWeight: 700,
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: '0.35rem'
-                        }}
-                      >
-                        <Trash2 size={13} /> Delete
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }

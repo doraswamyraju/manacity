@@ -36,6 +36,7 @@ app.use('/uploads', express.static(path.join(process.cwd(), 'uploads')));
 
 
 const systemSettingsController = require('./controllers/systemSettingsController');
+const categoryController = require('./controllers/categoryController');
 
 // Mount Routes
 app.use('/api/auth', authRoutes);
@@ -56,8 +57,10 @@ app.use('/api/external-leads', externalLeadRoutes);
 app.use('/api/marketing', marketingRoutes);
 app.use('/api/lms', lmsRoutes);
 
-// Public System Settings
+// Public System Settings & Categories
 app.get('/api/public/url-settings', systemSettingsController.getUrlSettings);
+app.get('/api/public/categories', categoryController.getPublicCategories);
+app.get('/api/public/categories/:slug', categoryController.getPublicCategoryBySlug);
 
 
 
@@ -83,6 +86,7 @@ app.listen(PORT, () => {
       authRoutes && authController.seedTestUser();
       const { seedTravelTaxiLibrary } = require('./seedTravelTaxiLibrary');
       seedTravelTaxiLibrary().catch((err) => console.warn('Travel/Taxi seed warning:', err.message));
+      categoryController.seedDefaultCategories().catch((err) => console.warn('Category seed warning:', err.message));
       startScheduledPostCron(60000);
     })
     .catch((error) => {

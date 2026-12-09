@@ -1,54 +1,83 @@
 const { PrismaClient } = require('@prisma/client');
+const bcrypt = require('bcryptjs');
 const prisma = new PrismaClient();
 
-// 1. Check if business already exists in ManaCity DB by googlePlaceId
+// 1. Check if business already exists in ManaCity DB by googlePlaceId or businessGroupId
 exports.checkBusinessExists = async (req, res) => {
   try {
-    const { googlePlaceId } = req.query;
+    const { googlePlaceId, businessGroupId } = req.query;
 
-    if (!googlePlaceId) {
-      return res.status(400).json({ error: 'googlePlaceId parameter is required.' });
+    if (!googlePlaceId && !businessGroupId) {
+      return res.status(400).json({ error: 'googlePlaceId or businessGroupId parameter is required.' });
     }
 
-    // Check in Location model
-    const existingLocation = await prisma.location.findFirst({
-      where: { googlePlaceId },
-      include: {
-        businessGroup: {
-          select: {
-            id: true,
-            name: true,
-            status: true,
-            ownerId: true
+    let existingGroup = null;
+    let existingLocation = null;
+
+    if (businessGroupId) {
+      existingGroup = await prisma.businessGroup.findUnique({
+        where: { id: businessGroupId },
+        select: {
+          id: true,
+          name: true,
+          status: true,
+          ownerId: true,
+          googlePlaceId: true,
+          isAllotted: true,
+          claimStatus: true
+        }
+      });
+    }
+
+    if (!existingGroup && googlePlaceId) {
+      existingLocation = await prisma.location.findFirst({
+        where: { googlePlaceId },
+        include: {
+          businessGroup: {
+            select: {
+              id: true,
+              name: true,
+              status: true,
+              ownerId: true,
+              googlePlaceId: true,
+              isAllotted: true,
+              claimStatus: true
+            }
           }
         }
-      }
-    });
+      });
 
-    // Check in BusinessGroup model
-    const existingGroup = await prisma.businessGroup.findFirst({
-      where: { googlePlaceId },
-      select: {
-        id: true,
-        name: true,
-        status: true,
-        ownerId: true
-      }
-    });
+      existingGroup = await prisma.businessGroup.findFirst({
+        where: { googlePlaceId },
+        select: {
+          id: true,
+          name: true,
+          status: true,
+          ownerId: true,
+          googlePlaceId: true,
+          isAllotted: true,
+          claimStatus: true
+        }
+      });
+    }
 
-    if (existingLocation || existingGroup) {
-      const businessName = existingLocation?.businessGroup?.name || existingLocation?.name || existingGroup?.name;
-      const businessGroupId = existingLocation?.businessGroupId || existingGroup?.id;
+    const matchedGroup = existingLocation?.businessGroup || existingGroup;
+
+    if (existingLocation || matchedGroup) {
+      const businessName = matchedGroup?.name || existingLocation?.name;
+      const targetGroupId = matchedGroup?.id || existingLocation?.businessGroupId;
 
       return res.json({
         exists: true,
         canImport: false,
         message: `Business "${businessName}" is already listed on ManaCity.`,
         businessInfo: {
-          businessGroupId,
+          businessGroupId: targetGroupId,
           locationId: existingLocation?.id,
           name: businessName,
-          googlePlaceId
+          googlePlaceId: matchedGroup?.googlePlaceId || googlePlaceId || null,
+          isAllotted: matchedGroup?.isAllotted !== false,
+          claimStatus: matchedGroup?.claimStatus || 'CLAIMED'
         }
       });
     }
@@ -64,10 +93,12 @@ exports.checkBusinessExists = async (req, res) => {
   }
 };
 
-// 2. Submit a Claim Request with document proof
+// 2. Submit a Claim Request with document proof (GST, Udyam, Labour License, Trade License, etc.)
+// Supports BOTH Google Places businesses (googlePlaceId) AND manually created from-scratch businesses (businessGroupId)
 exports.submitClaimRequest = async (req, res) => {
   try {
     const {
+      businessGroupId,
       googlePlaceId,
       businessName,
       applicantName,
@@ -78,13 +109,26 @@ exports.submitClaimRequest = async (req, res) => {
       documentNumber
     } = req.body;
 
-    if (!googlePlaceId || !businessName || !applicantName || !applicantPhone || !documentType) {
-      return res.status(400).json({ error: 'Missing required fields: googlePlaceId, businessName, applicantName, applicantPhone, and documentType.' });
+    if ((!businessGroupId && !googlePlaceId) || !businessName || !applicantName || !applicantPhone || !documentType) {
+      return res.status(400).json({
+        error: 'Missing required fields: business reference (businessGroupId or googlePlaceId), businessName, applicantName, applicantPhone, and documentType.'
+      });
     }
 
     // File check from multer
     if (!req.file) {
-      return res.status(400).json({ error: 'Proof document file (GST/MSME/Registration copy) is required.' });
+      return res.status(400).json({
+        error: 'Proof document file (GST / Udyam / Labour License / Registration copy) is required.'
+      });
+    }
+
+    // Locate target BusinessGroup so we can link and mark it CLAIM_PENDING
+    let targetGroup = null;
+    if (businessGroupId) {
+      targetGroup = await prisma.businessGroup.findUnique({ where: { id: businessGroupId } }).catch(() => null);
+    }
+    if (!targetGroup && googlePlaceId) {
+      targetGroup = await prisma.businessGroup.findFirst({ where: { googlePlaceId } }).catch(() => null);
     }
 
     const documentUrl = `/uploads/claim-documents/${req.file.filename}`;
@@ -92,23 +136,32 @@ exports.submitClaimRequest = async (req, res) => {
 
     const claimRequest = await prisma.businessClaimRequest.create({
       data: {
-        googlePlaceId,
-        businessName,
+        googlePlaceId: googlePlaceId || targetGroup?.googlePlaceId || null,
+        businessGroupId: targetGroup?.id || businessGroupId || null,
+        businessName: businessName.trim(),
         applicantUserId,
-        applicantName,
-        applicantPhone,
-        applicantEmail,
+        applicantName: applicantName.trim(),
+        applicantPhone: applicantPhone.trim(),
+        applicantEmail: applicantEmail ? applicantEmail.trim().toLowerCase() : null,
         roleInBusiness: roleInBusiness || 'Owner',
         documentType,
-        documentNumber: documentNumber || null,
+        documentNumber: documentNumber ? documentNumber.trim() : null,
         documentUrl,
         status: 'PENDING'
       }
     });
 
+    // Flag the business as CLAIM_PENDING if it is currently unclaimed
+    if (targetGroup && targetGroup.isAllotted === false) {
+      await prisma.businessGroup.update({
+        where: { id: targetGroup.id },
+        data: { claimStatus: 'CLAIM_PENDING' }
+      }).catch(() => {});
+    }
+
     return res.json({
       status: 'success',
-      message: 'Claim request submitted successfully. Our team will verify your document and notify you shortly.',
+      message: 'Claim request submitted successfully. Our verification team will review your document and assign the profile shortly.',
       claimRequest
     });
   } catch (error) {
@@ -117,20 +170,64 @@ exports.submitClaimRequest = async (req, res) => {
   }
 };
 
-// 3. Admin: Get all claim requests
+// 3. Admin: Get all claim requests (enriched with target business info & held leads count)
 exports.getClaimRequests = async (req, res) => {
   try {
     const { status } = req.query;
-    const whereClause = status ? { status } : {};
+    const whereClause = status && status !== 'ALL' ? { status } : {};
 
     const claims = await prisma.businessClaimRequest.findMany({
       where: whereClause,
       orderBy: { createdAt: 'desc' }
     });
 
+    // Enrich with linked BusinessGroup & held leads count
+    const enrichedClaims = await Promise.all(
+      claims.map(async (c) => {
+        let targetBusiness = null;
+        if (c.businessGroupId) {
+          targetBusiness = await prisma.businessGroup.findUnique({
+            where: { id: c.businessGroupId },
+            select: {
+              id: true,
+              name: true,
+              city: true,
+              category: true,
+              isAllotted: true,
+              claimStatus: true,
+              owner: { select: { id: true, name: true, email: true } }
+            }
+          }).catch(() => null);
+        } else if (c.googlePlaceId) {
+          targetBusiness = await prisma.businessGroup.findFirst({
+            where: { googlePlaceId: c.googlePlaceId },
+            select: {
+              id: true,
+              name: true,
+              city: true,
+              category: true,
+              isAllotted: true,
+              claimStatus: true,
+              owner: { select: { id: true, name: true, email: true } }
+            }
+          }).catch(() => null);
+        }
+
+        const heldLeadsCount = targetBusiness
+          ? await prisma.lead.count({ where: { businessGroupId: targetBusiness.id, heldForClaim: true } }).catch(() => 0)
+          : 0;
+
+        return {
+          ...c,
+          targetBusiness,
+          heldLeadsCount
+        };
+      })
+    );
+
     return res.json({
       status: 'success',
-      claims
+      claims: enrichedClaims
     });
   } catch (error) {
     console.error('Get claim requests error:', error);
@@ -138,11 +235,18 @@ exports.getClaimRequests = async (req, res) => {
   }
 };
 
-// 4. Admin: Verify (Approve/Reject) Claim Request
+// 4. Admin: Verify (Approve & Assign / Reject) Claim Request
 exports.verifyClaimRequest = async (req, res) => {
   try {
     const { claimId } = req.params;
-    const { action, rejectionReason } = req.body; // action: 'APPROVE' or 'REJECT'
+    const {
+      action,
+      rejectionReason,
+      assignUserEmail,
+      assignUserId,
+      adminNotes,
+      releaseHeldLeads = true
+    } = req.body; // action: 'APPROVE' or 'REJECT'
 
     if (!['APPROVE', 'REJECT'].includes(action)) {
       return res.status(400).json({ error: 'Invalid action. Must be APPROVE or REJECT.' });
@@ -156,41 +260,110 @@ exports.verifyClaimRequest = async (req, res) => {
       return res.status(404).json({ error: 'Claim request not found.' });
     }
 
+    // Locate target business group by businessGroupId first, then googlePlaceId
+    let targetGroup = null;
+    if (claim.businessGroupId) {
+      targetGroup = await prisma.businessGroup.findUnique({ where: { id: claim.businessGroupId } }).catch(() => null);
+    }
+    if (!targetGroup && claim.googlePlaceId) {
+      targetGroup = await prisma.businessGroup.findFirst({ where: { googlePlaceId: claim.googlePlaceId } }).catch(() => null);
+    }
+
     if (action === 'REJECT') {
       const updatedClaim = await prisma.businessClaimRequest.update({
         where: { id: claimId },
         data: {
           status: 'REJECTED',
-          rejectionReason: rejectionReason || 'Document verification failed.'
+          rejectionReason: rejectionReason || 'Document verification failed.',
+          adminNotes: adminNotes || null,
+          reviewedById: req.user?.id || null,
+          reviewedAt: new Date()
         }
       });
-      return res.json({ status: 'success', message: 'Claim request rejected.', claim: updatedClaim });
-    }
 
-    // APPROVE flow: Transfer business group to applicant if applicantUserId exists
-    const updatedClaim = await prisma.businessClaimRequest.update({
-      where: { id: claimId },
-      data: { status: 'APPROVED' }
-    });
-
-    if (claim.applicantUserId) {
-      // Find business group by googlePlaceId
-      const targetGroup = await prisma.businessGroup.findFirst({
-        where: { googlePlaceId: claim.googlePlaceId }
-      });
-
-      if (targetGroup) {
+      if (targetGroup && targetGroup.isAllotted === false) {
         await prisma.businessGroup.update({
           where: { id: targetGroup.id },
-          data: { ownerId: claim.applicantUserId }
+          data: { claimStatus: 'UNCLAIMED' }
+        }).catch(() => {});
+      }
+
+      return res.json({
+        status: 'success',
+        message: 'Claim request rejected.',
+        claim: updatedClaim
+      });
+    }
+
+    // APPROVE flow: resolve target client user (explicit assignUserId > assignUserEmail > applicantUserId > applicantEmail)
+    let resolvedOwnerId = assignUserId || null;
+    const emailToAssign = (assignUserEmail || claim.applicantEmail || '').trim().toLowerCase();
+
+    if (!resolvedOwnerId && emailToAssign) {
+      let user = await prisma.user.findUnique({ where: { email: emailToAssign } });
+      if (!user) {
+        const passwordHash = await bcrypt.hash('Password123!', 10);
+        user = await prisma.user.create({
+          data: {
+            name: claim.applicantName || emailToAssign.split('@')[0],
+            email: emailToAssign,
+            phone: claim.applicantPhone || null,
+            passwordHash,
+            role: 'BUSINESS_OWNER'
+          }
         });
+      }
+      resolvedOwnerId = user.id;
+    }
+
+    if (!resolvedOwnerId && claim.applicantUserId) {
+      resolvedOwnerId = claim.applicantUserId;
+    }
+
+    if (!resolvedOwnerId) {
+      return res.status(400).json({
+        error: 'Please provide a client email address to assign this business profile to.'
+      });
+    }
+
+    let updatedBusiness = null;
+    if (targetGroup) {
+      updatedBusiness = await prisma.businessGroup.update({
+        where: { id: targetGroup.id },
+        data: {
+          ownerId: resolvedOwnerId,
+          isAllotted: true,
+          claimStatus: 'CLAIMED'
+        },
+        include: {
+          owner: { select: { id: true, name: true, email: true, role: true } }
+        }
+      });
+
+      if (releaseHeldLeads) {
+        await prisma.lead.updateMany({
+          where: { businessGroupId: targetGroup.id, heldForClaim: true },
+          data: { heldForClaim: false, status: 'NEW' }
+        }).catch(() => {});
       }
     }
 
+    const updatedClaim = await prisma.businessClaimRequest.update({
+      where: { id: claimId },
+      data: {
+        status: 'APPROVED',
+        assignedUserId: resolvedOwnerId,
+        adminNotes: adminNotes || null,
+        reviewedById: req.user?.id || null,
+        reviewedAt: new Date()
+      }
+    });
+
     return res.json({
       status: 'success',
-      message: 'Claim request approved and ownership updated.',
-      claim: updatedClaim
+      message: 'Claim approved and business profile assigned to the verified client.',
+      claim: updatedClaim,
+      business: updatedBusiness
     });
   } catch (error) {
     console.error('Verify claim request error:', error);

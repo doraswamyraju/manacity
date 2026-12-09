@@ -5,6 +5,7 @@ const path = require('path');
 const fs = require('fs');
 const claimController = require('../controllers/claimController');
 const auth = require('../middleware/auth');
+const admin = require('../middleware/admin');
 
 // Configure upload destination for claim documents
 const uploadDir = path.join(__dirname, '../../uploads/claim-documents');
@@ -42,8 +43,8 @@ router.post('/submit', (req, res, next) => {
   upload.single('documentFile')(req, res, next);
 }, claimController.submitClaimRequest);
 
-// Admin claim routes
-router.get('/admin/list', auth, claimController.getClaimRequests);
-router.post('/admin/verify/:claimId', auth, claimController.verifyClaimRequest);
+// Admin claim routes (Super Admin only)
+router.get('/admin/list', auth, admin, claimController.getClaimRequests);
+router.post('/admin/verify/:claimId', auth, admin, claimController.verifyClaimRequest);
 
 module.exports = router;

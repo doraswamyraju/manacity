@@ -1,11 +1,32 @@
 const express = require('express');
 const router = express.Router();
+const multer = require('multer');
+const path = require('path');
+const fs = require('fs');
 const adminController = require('../controllers/adminController');
+const categoryController = require('../controllers/categoryController');
 const systemSettingsController = require('../controllers/systemSettingsController');
 const auth = require('../middleware/auth');
 const admin = require('../middleware/admin');
 
 const aggregatorAdminController = require('../controllers/aggregatorAdminController');
+
+// Category Thumbnail Upload Storage
+const categoryUploadDir = path.join(__dirname, '../../uploads/categories');
+if (!fs.existsSync(categoryUploadDir)) {
+  fs.mkdirSync(categoryUploadDir, { recursive: true });
+}
+const categoryStorage = multer.diskStorage({
+  destination: (req, file, cb) => cb(null, categoryUploadDir),
+  filename: (req, file, cb) => {
+    const uniqueSuffix = Date.now() + '-' + Math.round(Math.random() * 1e9);
+    cb(null, `cat-${uniqueSuffix}${path.extname(file.originalname)}`);
+  }
+});
+const categoryUpload = multer({
+  storage: categoryStorage,
+  limits: { fileSize: 5 * 1024 * 1024 } // 5MB limit
+});
 
 // All endpoints secured with auth + admin checks
 router.use(auth, admin);
@@ -22,8 +43,17 @@ router.get('/businesses', adminController.getBusinesses);
 router.post('/businesses', adminController.createBusinessByAdmin);
 router.patch('/businesses/:id/reassign', adminController.reassignBusinessOwner);
 router.patch('/businesses/:id/status', adminController.updateBusinessStatus);
+router.patch('/businesses/:id/popular', adminController.toggleBusinessPopular);
 router.patch('/businesses/:id/builder-access', adminController.toggleBusinessBuilderAccess);
 router.delete('/businesses/:id', adminController.deleteBusiness);
+
+// Super Admin Category Management (DB-backed + SEO + Hero Carousels)
+router.get('/categories', categoryController.getAdminCategories);
+router.post('/categories', categoryController.createCategory);
+router.put('/categories/:id', categoryController.updateCategory);
+router.delete('/categories/:id', categoryController.deleteCategory);
+router.post('/categories/upload-image', categoryUpload.single('image'), categoryController.uploadCategoryImage);
+router.post('/categories/seed-corporate-trainers', categoryController.seedCorporateTrainersPilot);
 
 // Directory Aggregator Super Admin Control Hub
 router.get('/aggregator/metrics', aggregatorAdminController.getAggregatorMetrics);
