@@ -59,6 +59,16 @@ export default function WebsiteStudioTab({ theme = 'dark', initialSubTab = 'comp
   const [sandboxParsedProps, setSandboxParsedProps] = useState({ companyName: "Custom ManaCity Preview", phoneNumber: "+91 87907 91101" });
   const [sandboxError, setSandboxError] = useState('');
 
+  const sandboxCurrentBlock = useMemo(
+    () => allBlocks.find(b => b.blockKey === sandboxBlockKey) || allBlocks[0] || null,
+    [allBlocks, sandboxBlockKey]
+  );
+
+  // Sync sub-tab when navigated from SuperAdminSidebar
+  useEffect(() => {
+    setActiveSubTab(initialSubTab);
+  }, [initialSubTab]);
+
   // Business Permissions State
   const [businesses, setBusinesses] = useState([]);
   const [loadingBusinesses, setLoadingBusinesses] = useState(false);
