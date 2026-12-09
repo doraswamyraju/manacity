@@ -816,7 +816,23 @@ export default function Home({
           </div>
         </div>
 
-        {/* HERO ROW 1: Auto-Scrolling Category Small Image Cards */}
+        {/* HERO ROW 1 (TOP SPOTLIGHT): Center-Focused Quick Services Step Carousel */}
+        <QuickServicesSpotlight
+          services={quickServices}
+          selectedCity={selectedCity}
+          selectedCategory={selectedCategory}
+          onSelectService={(svc) => handleSelectCategory(svc.filterValue, svc.slug, true)}
+          onBookInstant={(svc) => {
+            setQuoteForm((prev) => ({
+              ...prev,
+              category: svc?.name || 'Home Services',
+              requirement: svc ? `Need ${svc.name} in ${selectedCity}` : prev.requirement
+            }));
+            setShowQuoteModal(true);
+          }}
+        />
+
+        {/* HERO ROW 2: Auto-Scrolling Category Small Image Cards */}
         <div style={{ maxWidth: '1360px', margin: '0 auto 1.35rem', position: 'relative', zIndex: 1 }}>
           <div style={{
             maxWidth: '1240px',
@@ -1171,22 +1187,6 @@ export default function Home({
             </div>
           )}
         </div>
-
-        {/* HERO ROW 3 (SPOTLIGHT): Center-Focused Quick Services Step Carousel (2s dwell + synced headline) */}
-        <QuickServicesSpotlight
-          services={quickServices}
-          selectedCity={selectedCity}
-          selectedCategory={selectedCategory}
-          onSelectService={(svc) => handleSelectCategory(svc.filterValue, svc.slug, true)}
-          onBookInstant={(svc) => {
-            setQuoteForm((prev) => ({
-              ...prev,
-              category: svc?.name || 'Home Services',
-              requirement: svc ? `Need ${svc.name} in ${selectedCity}` : prev.requirement
-            }));
-            setShowQuoteModal(true);
-          }}
-        />
       </section>
 
       {/* 4. Get Multiple Quotes Banner (Matching Reference Screenshot 2 with floating price tags) */}

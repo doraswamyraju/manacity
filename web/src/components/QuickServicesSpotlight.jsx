@@ -152,7 +152,7 @@ export default function QuickServicesSpotlight({
   };
 
   return (
-    <div style={{ maxWidth: '1280px', margin: '1.65rem auto 0', padding: isMobile ? '0 0.75rem' : '0 1.25rem', position: 'relative', zIndex: 1 }}>
+    <div style={{ maxWidth: '1280px', margin: '0 auto 1.55rem', padding: isMobile ? '0 0.75rem' : '0 1.25rem', position: 'relative', zIndex: 1 }}>
       <style>{`
         @keyframes quickSpotlightNameIn {
           0% { opacity: 0; transform: translateY(10px) scale(0.97); }
