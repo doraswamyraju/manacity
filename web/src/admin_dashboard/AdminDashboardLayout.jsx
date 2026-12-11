@@ -33,6 +33,7 @@ import UserReferralDashboard from '../pages/referral/UserReferralDashboard';
 import MarketingTabContainer from '../modules/marketing/MarketingTabContainer';
 import LeadsTableView from '../modules/lms/LeadsTableView';
 import BusinessProfileSettings from '../modules/profile/BusinessProfileSettings';
+import BusinessQuickBookingsTab from '../modules/bookings/BusinessQuickBookingsTab';
 
 function AdminDashboardLayout({ user, businessGroup, onLogout, setView, onSwitchPortal }) {
   // Persist active tab in localStorage
@@ -422,6 +423,7 @@ function AdminDashboardLayout({ user, businessGroup, onLogout, setView, onSwitch
           {activeTab === 'locations' && <Locations onBack={() => setActiveTab('overview')} onNavigateToOnboarding={() => setView ? setView('onboarding') : (window.location.href = '/onboarding')} />}
 
           {activeTab === 'catalog-library' && <BusinessLibraryTab theme={theme} />}
+          {activeTab === 'quick-bookings' && <BusinessQuickBookingsTab theme={theme} />}
           {activeTab === 'website-builder' && <WebsiteBuilder theme={theme} onBack={() => setActiveTab('overview')} />}
           {(activeTab === 'marketing' || activeTab.startsWith('marketing-')) && (
             <MarketingTabContainer theme={theme} businessGroup={businessGroup} activeTabOverride={activeTab} />

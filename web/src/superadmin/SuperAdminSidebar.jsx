@@ -72,6 +72,7 @@ function SuperAdminSidebar({
     { id: 'users', label: 'User Directory', icon: Users, badge: metrics?.totalUsers, color: '#38bdf8' },
 
     { id: 'businesses', label: 'Business Directory', icon: Building2, badge: metrics?.totalBusinessGroups || metrics?.totalLocations, color: '#34d399' },
+    { id: 'quick-bookings', label: 'Quick Bookings Dispatch', icon: Zap, badge: 'LIVE', color: '#fbbf24' },
     { id: 'referrals-admin', label: 'Referral Program', icon: Share2, badge: 'PRO', color: '#34d399' },
     {
       id: 'website-builder',

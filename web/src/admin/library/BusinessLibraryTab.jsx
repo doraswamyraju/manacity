@@ -47,6 +47,7 @@ export default function BusinessLibraryTab({ theme }) {
 
   // Customize Form State (Title is LOCKED / READ-ONLY)
   const [customForm, setCustomForm] = useState({
+    pricingMode: 'PRICE',
     price: '',
     description: '',
     photos: [''],
@@ -111,6 +112,7 @@ export default function BusinessLibraryTab({ theme }) {
     const photosList = (item.myPhotos && item.myPhotos.length) ? item.myPhotos : (item.photos && item.photos.length ? item.photos : ['']);
 
     setCustomForm({
+      pricingMode: item.myPricingMode || item.pricingMode || 'PRICE',
       price: item.myPrice !== undefined && item.myPrice !== null ? item.myPrice : (item.defaultPrice || ''),
       description: item.myDescription || item.description || '',
       photos: photosList.length ? photosList : [''],
@@ -126,7 +128,8 @@ export default function BusinessLibraryTab({ theme }) {
     setActionLoadingId(customizingItem.id);
     try {
       const payload = {
-        price: customForm.price !== '' ? parseFloat(customForm.price) : null,
+        pricingMode: customForm.pricingMode || 'PRICE',
+        price: customForm.pricingMode === 'ENQUIRE' ? null : (customForm.price !== '' ? parseFloat(customForm.price) : null),
         description: customForm.description,
         photos: customForm.photos.filter(Boolean),
         customerLogos: customForm.customerLogos.filter(Boolean).slice(0, 5),
@@ -140,6 +143,7 @@ export default function BusinessLibraryTab({ theme }) {
         // Attach with customization
         await axios.post('/api/business/catalog/attach', {
           libraryItemId: customizingItem.id,
+          pricingMode: payload.pricingMode,
           customPrice: payload.price,
           customDescription: payload.description,
           customPhotos: payload.photos,
@@ -874,18 +878,64 @@ export default function BusinessLibraryTab({ theme }) {
                 />
               </div>
 
-              {/* Price (₹) */}
+              {/* Pricing Option: Show Price OR Enquire for Quote */}
               <div>
-                <label style={{ fontSize: '0.78rem', fontWeight: 700, color: textMuted, display: 'block', marginBottom: '0.35rem' }}>
-                  Custom Price (₹) for Your Business
+                <label style={{ fontSize: '0.78rem', fontWeight: 700, color: textMuted, display: 'block', marginBottom: '0.4rem' }}>
+                  Pricing Display Option *
                 </label>
-                <input
-                  type="number"
-                  placeholder={`Master Default Price: ₹${customizingItem.defaultPrice || 0}`}
-                  value={customForm.price}
-                  onChange={e => setCustomForm({ ...customForm, price: e.target.value })}
-                  style={{ width: '100%', padding: '0.65rem 0.85rem', borderRadius: '8px', backgroundColor: inputBg, border: inputBorder, color: textMain, fontSize: '0.9rem', fontWeight: 800 }}
-                />
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem', marginBottom: '0.7rem' }}>
+                  <button
+                    type="button"
+                    onClick={() => setCustomForm({ ...customForm, pricingMode: 'PRICE' })}
+                    style={{
+                      padding: '0.6rem 0.75rem',
+                      borderRadius: '10px',
+                      border: customForm.pricingMode === 'PRICE' ? '1.5px solid #10b981' : inputBorder,
+                      backgroundColor: customForm.pricingMode === 'PRICE' ? 'rgba(16, 185, 129, 0.14)' : inputBg,
+                      color: customForm.pricingMode === 'PRICE' ? '#34d399' : textMuted,
+                      fontWeight: 800,
+                      fontSize: '0.82rem',
+                      cursor: 'pointer'
+                    }}
+                  >
+                    ₹ Show Fixed / Starting Price
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCustomForm({ ...customForm, pricingMode: 'ENQUIRE' })}
+                    style={{
+                      padding: '0.6rem 0.75rem',
+                      borderRadius: '10px',
+                      border: customForm.pricingMode === 'ENQUIRE' ? '1.5px solid #6366f1' : inputBorder,
+                      backgroundColor: customForm.pricingMode === 'ENQUIRE' ? 'rgba(99, 102, 241, 0.16)' : inputBg,
+                      color: customForm.pricingMode === 'ENQUIRE' ? '#818cf8' : textMuted,
+                      fontWeight: 800,
+                      fontSize: '0.82rem',
+                      cursor: 'pointer'
+                    }}
+                  >
+                    ✉ Enquire for Custom Quote
+                  </button>
+                </div>
+
+                {customForm.pricingMode === 'ENQUIRE' ? (
+                  <div style={{ padding: '0.7rem 0.85rem', borderRadius: '8px', backgroundColor: 'rgba(99, 102, 241, 0.1)', border: '1px solid rgba(99, 102, 241, 0.3)', color: isDark ? '#c7d2fe' : '#4338ca', fontSize: '0.8rem', fontWeight: 600 }}>
+                    Customers will see <strong>"Price on Request"</strong> with an <strong>Enquire for Quote</strong> button that opens a requirement form so you can send a custom quote.
+                  </div>
+                ) : (
+                  <div>
+                    <label style={{ fontSize: '0.76rem', fontWeight: 700, color: textMuted, display: 'block', marginBottom: '0.3rem' }}>
+                      Custom Price (₹) for Your Business
+                    </label>
+                    <input
+                      type="number"
+                      placeholder={`Master Default Price: ₹${customizingItem.defaultPrice || 0}`}
+                      value={customForm.price}
+                      onChange={e => setCustomForm({ ...customForm, price: e.target.value })}
+                      style={{ width: '100%', padding: '0.65rem 0.85rem', borderRadius: '8px', backgroundColor: inputBg, border: inputBorder, color: textMain, fontSize: '0.9rem', fontWeight: 800 }}
+                    />
+                  </div>
+                )}
               </div>
 
               {/* Custom Description */}

@@ -803,6 +803,7 @@ exports.getBusinessCatalog = async (req, res) => {
         ...item,
         isAdded: !!added,
         myBusinessItemId: added ? added.id : null,
+        myPricingMode: added ? (added.pricingMode || 'PRICE') : (item.pricingMode || 'PRICE'),
         myPrice: added ? (added.price !== null ? added.price : item.defaultPrice) : item.defaultPrice,
         myDescription: added ? (added.description || item.description) : item.description,
         myPhotos: added ? (added.photos && added.photos.length ? added.photos : item.photos) : item.photos,
@@ -830,7 +831,7 @@ exports.getBusinessCatalog = async (req, res) => {
 exports.attachLibraryItem = async (req, res) => {
   try {
     const ownerId = req.user.id;
-    const { libraryItemId, customPrice, customDescription, customPhotos, customerLogos } = req.body;
+    const { libraryItemId, customPrice, pricingMode, customDescription, customPhotos, customerLogos } = req.body;
 
     if (!libraryItemId) {
       return res.status(400).json({ error: 'Master library item ID is required.' });
@@ -852,7 +853,10 @@ exports.attachLibraryItem = async (req, res) => {
       return res.status(404).json({ error: 'Selected master library item does not exist.' });
     }
 
-    const priceToSet = customPrice !== undefined && customPrice !== '' ? parseFloat(customPrice) : masterItem.defaultPrice;
+    const resolvedPricingMode = pricingMode === 'ENQUIRE' ? 'ENQUIRE' : (pricingMode === 'PRICE' ? 'PRICE' : (masterItem.pricingMode || 'PRICE'));
+    const priceToSet = resolvedPricingMode === 'ENQUIRE'
+      ? null
+      : (customPrice !== undefined && customPrice !== '' && customPrice !== null ? parseFloat(customPrice) : masterItem.defaultPrice);
     const descriptionToSet = customDescription || masterItem.description || '';
     const photosToSet = (customPhotos && customPhotos.length) ? customPhotos.filter(Boolean) : (masterItem.photos || []);
     const logosToSet = (customerLogos && customerLogos.length) ? customerLogos.filter(Boolean).slice(0, 5) : [];
@@ -867,6 +871,7 @@ exports.attachLibraryItem = async (req, res) => {
         attached = await prisma.businessProduct.update({
           where: { id: existing.id },
           data: {
+            pricingMode: resolvedPricingMode,
             price: priceToSet,
             description: descriptionToSet,
             photos: photosToSet,
@@ -880,6 +885,7 @@ exports.attachLibraryItem = async (req, res) => {
             libraryItemId: masterItem.id,
             name: masterItem.name, // Title locked to masterItem.name
             description: descriptionToSet,
+            pricingMode: resolvedPricingMode,
             price: priceToSet,
             photos: photosToSet,
             customerLogos: logosToSet
@@ -895,6 +901,7 @@ exports.attachLibraryItem = async (req, res) => {
         attached = await prisma.businessService.update({
           where: { id: existing.id },
           data: {
+            pricingMode: resolvedPricingMode,
             price: priceToSet,
             description: descriptionToSet,
             photos: photosToSet,
@@ -908,6 +915,7 @@ exports.attachLibraryItem = async (req, res) => {
             libraryItemId: masterItem.id,
             name: masterItem.name, // Title locked to masterItem.name
             description: descriptionToSet,
+            pricingMode: resolvedPricingMode,
             price: priceToSet,
             photos: photosToSet,
             customerLogos: logosToSet
@@ -927,14 +935,18 @@ exports.attachLibraryItem = async (req, res) => {
 exports.updateBusinessItemPrice = async (req, res) => {
   try {
     const { id } = req.params;
-    const { price, description, photos, customerLogos, type } = req.body;
+    const { price, pricingMode, description, photos, customerLogos, type } = req.body;
 
-    const newPrice = price !== undefined && price !== '' ? parseFloat(price) : null;
+    const resolvedPricingMode = pricingMode === 'ENQUIRE' ? 'ENQUIRE' : (pricingMode === 'PRICE' ? 'PRICE' : undefined);
+    const newPrice = resolvedPricingMode === 'ENQUIRE'
+      ? null
+      : (price !== undefined && price !== '' && price !== null ? parseFloat(price) : null);
     const photosList = Array.isArray(photos) ? photos.filter(Boolean) : undefined;
     const logosList = Array.isArray(customerLogos) ? customerLogos.filter(Boolean).slice(0, 5) : undefined;
 
     const updateData = {};
-    if (newPrice !== undefined) updateData.price = newPrice;
+    if (resolvedPricingMode !== undefined) updateData.pricingMode = resolvedPricingMode;
+    if (price !== undefined || resolvedPricingMode === 'ENQUIRE') updateData.price = newPrice;
     if (description !== undefined) updateData.description = description;
     if (photosList !== undefined) updateData.photos = photosList;
     if (logosList !== undefined) updateData.customerLogos = logosList;

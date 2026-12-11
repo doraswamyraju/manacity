@@ -126,6 +126,7 @@ model BusinessGroup {
   metaDailySnapshots MetaDailySnapshot[]
   metaSyncedMessages MetaSyncedMessage[]
   scheduledPosts  ScheduledPost[]
+  quickBookings   QuickServiceBooking[]
 }
 
 
@@ -971,4 +972,53 @@ model Category {
 
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
+}
+
+// Quick Services Instant Booking & Live Technician Tracking Model
+model QuickServiceBooking {
+  id                  String         @id @default(auto()) @map("_id") @db.ObjectId
+  bookingCode         String         @unique // e.g. MC-QS-8421
+  categorySlug        String
+  categoryName        String
+  subServices         String[]
+  notes               String?
+
+  businessGroupId     String?        @db.ObjectId
+  businessGroup       BusinessGroup? @relation(fields: [businessGroupId], references: [id], onDelete: SetNull)
+
+  customerUserId      String?        @db.ObjectId
+  customerName        String
+  customerPhone       String
+  customerEmail       String?
+
+  city                String         @default("tirupati")
+  locality            String?
+  address             String?
+  customerLat         Float?
+  customerLng         Float?
+
+  urgency             String         @default("URGENT_1HR") // URGENT_1HR, TODAY_MORNING, TODAY_AFTERNOON, TODAY_EVENING, SCHEDULED
+  scheduledDate       String?
+
+  status              String         @default("NEW") // NEW, ASSIGNED, ACCEPTED, ON_THE_WAY, ARRIVED, IN_PROGRESS, COMPLETED, CANCELLED
+  technicianName      String?
+  technicianPhone     String?
+  startOtp            String?
+
+  // Live Tracking Add-on Fields (active strictly during ON_THE_WAY)
+  liveTrackingEnabled Boolean        @default(false)
+  techTrackingToken   String?
+  techLat             Float?
+  techLng             Float?
+  techHeading         Float?
+  lastLocationAt      DateTime?
+  trackingStartedAt   DateTime?
+  trackingEndedAt     DateTime?
+
+  // Post-completion review
+  customerRating      Int?
+  customerReview      String?
+
+  createdAt           DateTime       @default(now())
+  updatedAt           DateTime       @updatedAt
 }

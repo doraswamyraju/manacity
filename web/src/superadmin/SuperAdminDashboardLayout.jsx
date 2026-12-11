@@ -29,6 +29,7 @@ import UnitsPricingTab from '../admin/library/UnitsPricingTab';
 import MediaLibraryTab from '../admin/library/MediaLibraryTab';
 import UrlSettingsTab from '../admin/UrlSettingsTab';
 import DirectoryControlTab from '../admin/DirectoryControlTab';
+import QuickBookingsTab from '../admin/QuickBookingsTab';
 import AdminReferralManagement from '../pages/referral/AdminReferralManagement';
 
 
@@ -304,6 +305,10 @@ function SuperAdminDashboardLayout({ user, onLogout }) {
                   users={users}
                   theme={theme}
                 />
+              )}
+
+              {activeTab === 'quick-bookings' && (
+                <QuickBookingsTab businesses={businesses} theme={theme} />
               )}
 
               {/* Library Management Submodules */}

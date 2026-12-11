@@ -25,6 +25,7 @@ const claimRoutes = require('./routes/claimRoutes');
 const externalLeadRoutes = require('./routes/externalLeadRoutes');
 const marketingRoutes = require('./routes/marketingRoutes');
 const lmsRoutes = require('./routes/lmsRoutes');
+const quickBookingRoutes = require('./routes/quickBookingRoutes');
 
 const path = require('path');
 
@@ -56,6 +57,7 @@ app.use('/api/claims', claimRoutes);
 app.use('/api/external-leads', externalLeadRoutes);
 app.use('/api/marketing', marketingRoutes);
 app.use('/api/lms', lmsRoutes);
+app.use('/api/quick-bookings', quickBookingRoutes);
 
 // Public System Settings & Categories
 app.get('/api/public/url-settings', systemSettingsController.getUrlSettings);

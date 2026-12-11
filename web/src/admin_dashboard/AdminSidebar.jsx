@@ -46,6 +46,7 @@ function AdminSidebar({
     { id: 'profile-settings', label: 'Profile Settings', icon: Settings, badge: null, color: '#a855f7' },
     { id: 'locations', label: 'Business Locations', icon: MapPin, badge: null, color: '#38bdf8' },
     { id: 'catalog-library', label: 'Products & Services', icon: Package, badge: null, color: '#f43f5e' },
+    { id: 'quick-bookings', label: 'Quick Bookings', icon: Zap, badge: 'LIVE', color: '#fbbf24' },
     { id: 'website-builder', label: 'Website Builder', icon: Globe, badge: 'PRO', color: '#818cf8' },
     {
       id: 'marketing',

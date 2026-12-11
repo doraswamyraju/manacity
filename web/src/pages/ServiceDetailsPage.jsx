@@ -811,10 +811,18 @@ export default function ServiceDetailsPage({ user }) {
                         </button>
                         
                         <div style={{ textAlign: 'right' }}>
-                          <span style={{ fontSize: '0.65rem', color: '#64748b', fontWeight: 600 }}>Starts from </span>
-                          <span style={{ fontSize: '1.1rem', fontWeight: 900, color: '#059669' }}>
-                            ₹{vendor.price ? vendor.price.toLocaleString('en-IN') : '7,999'}
-                          </span>
+                          {vendor.pricingMode === 'ENQUIRE' ? (
+                            <span style={{ fontSize: '0.78rem', fontWeight: 800, color: '#4338ca', backgroundColor: '#eef2ff', border: '1px solid #c7d2fe', padding: '0.18rem 0.55rem', borderRadius: '8px' }}>
+                              Price on Request
+                            </span>
+                          ) : (
+                            <>
+                              <span style={{ fontSize: '0.65rem', color: '#64748b', fontWeight: 600 }}>Starts from </span>
+                              <span style={{ fontSize: '1.1rem', fontWeight: 900, color: '#059669' }}>
+                                ₹{vendor.price ? vendor.price.toLocaleString('en-IN') : '7,999'}
+                              </span>
+                            </>
+                          )}
                         </div>
                       </div>
 
@@ -839,7 +847,7 @@ export default function ServiceDetailsPage({ user }) {
                           letterSpacing: '0.02em'
                         }}
                       >
-                        Enquire / Order
+                        {vendor.pricingMode === 'ENQUIRE' ? 'Enquire for Quote' : 'Enquire / Order'}
                       </button>
 
                       {/* Circular WhatsApp & Call Buttons */}

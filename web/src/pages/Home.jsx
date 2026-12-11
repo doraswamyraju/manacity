@@ -3,6 +3,7 @@ import { useParams, useNavigate } from 'react-router-dom';
 import axios from 'axios';
 import Header from '../components/Header';
 import QuickServicesSpotlight from '../components/QuickServicesSpotlight';
+import QuickBookingModal from '../components/QuickBookingModal';
 import ClaimBusinessModal from '../components/ClaimBusinessModal';
 import UnonboardedEnquiryModal from '../components/UnonboardedEnquiryModal';
 import PhoneCollectionModal from '../components/PhoneCollectionModal';
@@ -416,6 +417,7 @@ export default function Home({
 
   // Quick Quotes / Requirements Modal
   const [showQuoteModal, setShowQuoteModal] = useState(false);
+  const [quickBookingTarget, setQuickBookingTarget] = useState(null); // { service, business }
   const [quoteForm, setQuoteForm] = useState({
     requirement: '',
     category: 'Home Services',
@@ -825,12 +827,7 @@ export default function Home({
           selectedCategory={selectedCategory}
           onSelectService={(svc) => handleSelectCategory(svc.filterValue, svc.slug, true)}
           onBookInstant={(svc) => {
-            setQuoteForm((prev) => ({
-              ...prev,
-              category: svc?.name || 'Home Services',
-              requirement: svc ? `Need ${svc.name} in ${selectedCity}` : prev.requirement
-            }));
-            setShowQuoteModal(true);
+            setQuickBookingTarget({ service: svc, business: null });
           }}
         />
 
@@ -2455,6 +2452,15 @@ export default function Home({
       )}
 
       {/* City Waitlist Modal for Non-Tirupati selections */}
+      <QuickBookingModal
+        isOpen={Boolean(quickBookingTarget)}
+        onClose={() => setQuickBookingTarget(null)}
+        service={quickBookingTarget?.service}
+        business={quickBookingTarget?.business}
+        selectedCity={selectedCity}
+        user={user}
+      />
+
       <CityWaitlistModal
         isOpen={!!waitlistModalCity}
         onClose={() => setWaitlistModalCity(null)}
