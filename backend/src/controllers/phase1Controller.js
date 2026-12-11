@@ -614,15 +614,18 @@ exports.importGooglePlaces = async (req, res) => {
         }
       }
 
-      // Auto-provision LetsTrack tenant upon Google Places Import
+      // Auto-provision LetsTrack tenant upon Google Places Import (strictly for allotted non-SuperAdmin owners)
       if (!businessGroup.letsTrackApiKey) {
         try {
           const ownerUser = ownerId ? await prisma.user.findUnique({ where: { id: ownerId } }) : null;
           const ltRes = await provisionLetsTrackTenant({
+            businessGroupId: businessGroup.id,
+            businessGroup,
+            ownerUser,
             businessName: businessGroup.name,
-            domain: `${uniqueSlug}.manacity.in`,
+            domain: `https://manacity.in/site/${uniqueSlug}`,
             ownerName: ownerUser?.name || businessGroup.name,
-            ownerEmail: ownerUser?.email || businessGroup.email || 'business@manacity.in'
+            ownerEmail: ownerUser?.email || businessGroup.email
           });
           if (ltRes && ltRes.apiKey) {
             businessGroup = await prisma.businessGroup.update({

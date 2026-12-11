@@ -1,21 +1,109 @@
+const { PrismaClient } = require('@prisma/client');
+const prisma = new PrismaClient();
+
 const PROVISION_SECRET = process.env.LETSTRACK_PROVISION_SECRET || 'letstrack_manacity_internal_secret_2026';
 
+const isVrHereBusiness = (name = '') => /vr\s*here/i.test(String(name));
+
 /**
- * Provisions a tenant and admin user in LetsTrack automatically for a ManaCity business.
+ * Determines whether a BusinessGroup is eligible for LetsTrack tenant provisioning.
+ * Strictly blocks Super Admin accounts, unallotted/unclaimed profiles, and placeholder emails
+ * so they can NEVER bind to the VR Here / Super Admin LetsTrack tenant.
+ */
+function shouldProvisionLetsTrackForBusiness({ businessGroup, ownerUser, ownerEmail }) {
+  if (!businessGroup) return { allowed: false, reason: 'Missing businessGroup' };
+  if (businessGroup.isAllotted === false) {
+    return { allowed: false, reason: 'Business is unallotted/unclaimed' };
+  }
+  if (ownerUser && ownerUser.role === 'SUPER_ADMIN' && !isVrHereBusiness(businessGroup.name)) {
+    return { allowed: false, reason: 'Owner is SUPER_ADMIN (blocked to prevent shared VR Here tenant collision)' };
+  }
+
+  const email = (ownerEmail || ownerUser?.email || businessGroup.email || '').trim().toLowerCase();
+  if (!email || email === 'business@manacity.in') {
+    return { allowed: false, reason: 'Missing or placeholder owner email' };
+  }
+
+  const excludedEmails = (process.env.LETSTRACK_EXCLUDED_EMAILS || '')
+    .split(',')
+    .map((e) => e.trim().toLowerCase())
+    .filter(Boolean);
+  if (excludedEmails.includes(email) && !isVrHereBusiness(businessGroup.name)) {
+    return { allowed: false, reason: `Owner email ${email} is in LETSTRACK_EXCLUDED_EMAILS` };
+  }
+
+  return { allowed: true, email };
+}
+
+/**
+ * Verifies that a provisioned LetsTrack apiKey / tenantId is NOT already assigned to another
+ * BusinessGroup in ManaCity (prevents cross-tenant push notification leaks).
+ */
+async function isDuplicateLetsTrackAssignment({ businessGroupId, apiKey, tenantId }) {
+  const orConditions = [];
+  if (apiKey) orConditions.push({ letsTrackApiKey: apiKey });
+  if (tenantId) orConditions.push({ letsTrackTenantId: tenantId });
+  if (orConditions.length === 0) return false;
+
+  const conflict = await prisma.businessGroup.findFirst({
+    where: {
+      OR: orConditions,
+      ...(businessGroupId ? { id: { not: businessGroupId } } : {})
+    },
+    select: { id: true, name: true }
+  });
+
+  if (conflict) {
+    console.warn(
+      `[LetsTrack Isolation] Refused duplicate LetsTrack credentials for BusinessGroup ${businessGroupId || 'NEW'} — already bound to "${conflict.name}" (${conflict.id}).`
+    );
+    return true;
+  }
+
+  return false;
+}
+
+/**
+ * Provisions an isolated tenant and admin user in LetsTrack for an allotted ManaCity business.
  * @param {Object} params
+ * @param {string} [params.businessGroupId]
+ * @param {Object} [params.businessGroup]
+ * @param {Object} [params.ownerUser]
  * @param {string} params.businessName
  * @param {string} [params.domain]
  * @param {string} params.ownerName
  * @param {string} params.ownerEmail
  * @returns {Promise<{ apiKey: string, tenantId: string } | null>}
  */
-export async function provisionLetsTrackTenant({ businessName, domain, ownerName, ownerEmail }) {
-  if (!businessName || !ownerEmail) {
-    console.error('[LetsTrack Provisioning] Missing required parameters');
+async function provisionLetsTrackTenant({
+  businessGroupId,
+  businessGroup,
+  ownerUser,
+  businessName,
+  domain,
+  ownerName,
+  ownerEmail
+}) {
+  if (!businessName) {
+    console.error('[LetsTrack Provisioning] Missing businessName');
     return null;
   }
 
-  const normalizedDomain = domain ? (domain.startsWith('http') ? domain : `https://${domain}`) : 'https://manacity.in';
+  const eligibility = shouldProvisionLetsTrackForBusiness({
+    businessGroup: businessGroup || { id: businessGroupId, name: businessName, isAllotted: true },
+    ownerUser,
+    ownerEmail
+  });
+
+  if (!eligibility.allowed) {
+    console.log(`[LetsTrack Isolation] Skipping provisioning for "${businessName}": ${eligibility.reason}`);
+    return null;
+  }
+
+  const resolvedEmail = eligibility.email;
+  const normalizedDomain = domain
+    ? (domain.startsWith('http') ? domain : `https://${domain}`)
+    : (businessGroupId ? `https://manacity.in/site/${businessGroupId}` : 'https://manacity.in');
 
   const urlsToTry = [
     process.env.LETSTRACK_API_URL,
@@ -33,21 +121,38 @@ export async function provisionLetsTrackTenant({ businessName, domain, ownerName
           'x-provision-secret': PROVISION_SECRET
         },
         body: JSON.stringify({
+          manacityBusinessGroupId: businessGroupId || businessGroup?.id || undefined,
           tenantName: businessName,
           domain: normalizedDomain,
           adminName: ownerName || businessName,
-          email: ownerEmail
+          email: resolvedEmail
         })
       });
 
       if (response.ok) {
         const data = await response.json();
-        console.log('[LetsTrack Provisioning] Successfully provisioned tenant via', baseUrl, 'Tenant ID:', data.tenant?.id);
-        return {
-          apiKey: data.tenant?.apiKey,
-          tenantId: data.tenant?.id
-        };
+        const apiKey = data.tenant?.apiKey || null;
+        const tenantId = data.tenant?.id || null;
+
+        if (!apiKey || !tenantId) {
+          console.warn('[LetsTrack Provisioning] Incomplete response from', baseUrl);
+          return null;
+        }
+
+        // Strict cross-tenant guard: reject if another ManaCity business already holds this tenant/key
+        const isDuplicate = await isDuplicateLetsTrackAssignment({
+          businessGroupId: businessGroupId || businessGroup?.id,
+          apiKey,
+          tenantId
+        });
+        if (isDuplicate) {
+          return null;
+        }
+
+        console.log('[LetsTrack Provisioning] Provisioned isolated tenant via', baseUrl, 'Tenant ID:', tenantId);
+        return { apiKey, tenantId };
       }
+
       const errorText = await response.text();
       console.warn('[LetsTrack Provisioning] Attempt at', baseUrl, 'failed:', response.status, errorText);
     } catch (err) {
@@ -55,6 +160,13 @@ export async function provisionLetsTrackTenant({ businessName, domain, ownerName
     }
   }
 
-  console.error('[LetsTrack Provisioning] All fallback endpoints failed for owner:', ownerEmail);
+  console.error('[LetsTrack Provisioning] All fallback endpoints failed for owner:', resolvedEmail);
   return null;
 }
+
+module.exports = {
+  provisionLetsTrackTenant,
+  shouldProvisionLetsTrackForBusiness,
+  isDuplicateLetsTrackAssignment,
+  isVrHereBusiness
+};

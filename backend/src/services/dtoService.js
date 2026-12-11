@@ -92,6 +92,11 @@ function toPublicBusinessDTO(businessGroup) {
 function toPublicWebsiteDTO(website, businessGroup) {
   if (!website) return null;
 
+  const bg = businessGroup || website.businessGroup || null;
+  const isAllotted = bg ? bg.isAllotted !== false : false;
+  const isSuperAdminOwned = bg?.owner?.role === 'SUPER_ADMIN' && !/vr\s*here/i.test(String(bg?.name || ''));
+  const allowWidget = Boolean(bg && isAllotted && !isSuperAdminOwned && bg.letsTrackApiKey);
+
   return {
     id: website.id,
     subdomain: website.subdomain,
@@ -114,9 +119,8 @@ function toPublicWebsiteDTO(website, businessGroup) {
       subtitle: sec.subtitle,
       settings: sec.settings
     })) : [],
-    letsTrackWidgetId: (businessGroup || website.businessGroup)?.letsTrackApiKey || null
+    letsTrackWidgetId: allowWidget ? bg.letsTrackApiKey : null
   };
-
 }
 
 module.exports = {

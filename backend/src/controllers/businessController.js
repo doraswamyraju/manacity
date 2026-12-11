@@ -620,8 +620,11 @@ exports.completeOnboarding = async (req, res) => {
         }
 
         const ltRes = await provisionLetsTrackTenant({
+          businessGroupId: updatedGroup.id,
+          businessGroup: updatedGroup,
+          ownerUser,
           businessName: updatedGroup.name,
-          domain: `${fullSubdomain}.manacity.in`,
+          domain: `https://manacity.in/site/${fullSubdomain}`,
           ownerName: ownerUser?.name || updatedGroup.name,
           ownerEmail: ownerUser?.email || updatedGroup.email
         });

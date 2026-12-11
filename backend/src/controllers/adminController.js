@@ -1,5 +1,6 @@
 const { PrismaClient } = require('@prisma/client');
 const bcrypt = require('bcryptjs');
+const { provisionLetsTrackTenant } = require('../services/letsTrackService');
 const prisma = new PrismaClient();
 
 // 1. Retrieve system analytics and platform health metrics
@@ -497,7 +498,10 @@ exports.reassignBusinessOwner = async (req, res) => {
       data: {
         ownerId: newOwnerId,
         isAllotted: true,
-        claimStatus: 'CLAIMED'
+        claimStatus: 'CLAIMED',
+        // Clear any stale LetsTrack credentials from prior owner/Super Admin so notifications never leak
+        letsTrackApiKey: null,
+        letsTrackTenantId: null
       },
       include: {
         owner: { select: { id: true, name: true, email: true, role: true } },
@@ -505,6 +509,28 @@ exports.reassignBusinessOwner = async (req, res) => {
         _count: { select: { locations: true, leads: true } }
       }
     });
+
+    // Provision a fresh isolated LetsTrack tenant for the newly allotted client (non-blocking)
+    if (updated.owner && updated.owner.role !== 'SUPER_ADMIN') {
+      provisionLetsTrackTenant({
+        businessGroupId: updated.id,
+        businessGroup: updated,
+        ownerUser: updated.owner,
+        businessName: updated.name,
+        domain: `https://manacity.in/site/${updated.directoryListing?.slug || updated.id}`,
+        ownerName: updated.owner.name || updated.name,
+        ownerEmail: updated.owner.email
+      })
+        .then(async (ltRes) => {
+          if (ltRes && ltRes.apiKey) {
+            await prisma.businessGroup.update({
+              where: { id: updated.id },
+              data: { letsTrackApiKey: ltRes.apiKey, letsTrackTenantId: ltRes.tenantId }
+            });
+          }
+        })
+        .catch((err) => console.warn('Reassign LetsTrack provisioning warning:', err.message));
+    }
 
     if (releaseHeldLeads) {
       await prisma.lead.updateMany({

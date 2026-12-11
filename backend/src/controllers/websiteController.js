@@ -340,13 +340,16 @@ exports.saveWebsite = async (req, res) => {
       include: { sections: true }
     });
 
-    // Auto-provision LetsTrack tenant upon saving website if missing
+    // Auto-provision LetsTrack tenant upon saving website if missing (strictly for allotted non-SuperAdmin owners)
     if (!businessGroup.letsTrackApiKey) {
       try {
         const ownerUser = await prisma.user.findUnique({ where: { id: businessGroup.ownerId } });
         const ltRes = await provisionLetsTrackTenant({
+          businessGroupId: businessGroup.id,
+          businessGroup,
+          ownerUser,
           businessName: businessGroup.name,
-          domain: updatedWebsite.subdomain ? `${updatedWebsite.subdomain}.manacity.in` : 'manacity.in',
+          domain: updatedWebsite.subdomain ? `https://manacity.in/site/${updatedWebsite.subdomain}` : `https://manacity.in/site/${businessGroup.id}`,
           ownerName: ownerUser?.name || businessGroup.name,
           ownerEmail: ownerUser?.email || businessGroup.email
         });
@@ -568,23 +571,18 @@ exports.renderPublicWebsite = async (req, res) => {
       }
     }
 
-    // Step 5: Absolute Fallback - Pick first LIVE BusinessGroup so site NEVER returns 404
     if (!targetBusinessGroupId) {
-      const fallbackBg = await prisma.businessGroup.findFirst({ orderBy: { createdAt: 'desc' }, select: { id: true } });
-      if (fallbackBg) targetBusinessGroupId = fallbackBg.id;
+      return res.status(404).json({ error: 'Business website not found.' });
     }
 
-    if (!targetBusinessGroupId) {
-      return res.status(404).json({ error: 'No business listing found.' });
-    }
-
-    // Step 6: Fetch complete website with all sections & businessGroup details
+    // Step 5: Fetch complete website with all sections & businessGroup details
     let fullWebsite = await prisma.website.findUnique({
       where: { businessGroupId: targetBusinessGroupId },
       include: {
         sections: { orderBy: { displayOrder: 'asc' } },
         businessGroup: {
           include: {
+            owner: { select: { id: true, role: true } },
             directoryListing: true,
             locations: { include: { reviews: { orderBy: { createdAt: 'desc' } } } },
             services: { include: { libraryItem: true } },
@@ -598,6 +596,7 @@ exports.renderPublicWebsite = async (req, res) => {
       const bg = await prisma.businessGroup.findUnique({
         where: { id: targetBusinessGroupId },
         include: {
+          owner: { select: { id: true, role: true } },
           directoryListing: true,
           locations: { include: { reviews: { orderBy: { createdAt: 'desc' } } } },
           services: { include: { libraryItem: true } },
@@ -633,6 +632,7 @@ exports.renderPublicWebsite = async (req, res) => {
           sections: { orderBy: { displayOrder: 'asc' } },
           businessGroup: {
             include: {
+              owner: { select: { id: true, role: true } },
               directoryListing: true,
               locations: { include: { reviews: { orderBy: { createdAt: 'desc' } } } },
               services: { include: { libraryItem: true } },

@@ -38,20 +38,33 @@ export default function PublicBusinessWebsite() {
   }, [targetId]);
 
   useEffect(() => {
+    const cleanupLetsTrackWidget = () => {
+      try {
+        if (window.LetsTrack?.disconnect) window.LetsTrack.disconnect();
+        if (window.LetsTrack?.destroy) window.LetsTrack.destroy();
+        if (window.letsTrackSocket?.disconnect) window.letsTrackSocket.disconnect();
+      } catch {}
+      try {
+        delete window.LetsTrackConfig;
+      } catch {
+        window.LetsTrackConfig = undefined;
+      }
+      const existingScript = document.getElementById('letstrack-widget-script');
+      if (existingScript) existingScript.remove();
+      const existingRoot = document.getElementById('letstrack-widget-root');
+      if (existingRoot) existingRoot.remove();
+    };
+
     const letsTrackWidgetId = websiteConfig?.letsTrackWidgetId;
 
-    if (letsTrackWidgetId && typeof letsTrackWidgetId === 'string' && letsTrackWidgetId.trim().length > 10) {
-      window.LetsTrackConfig = { websiteId: letsTrackWidgetId };
+    // Always tear down any prior widget/socket before loading a new tenant or when absent
+    cleanupLetsTrackWidget();
 
-      // Remove existing script/root if switching business/re-rendering
-      const existingScript = document.getElementById('letstrack-widget-script');
-      if (existingScript) {
-        existingScript.remove();
-      }
-      const existingRoot = document.getElementById('letstrack-widget-root');
-      if (existingRoot) {
-        existingRoot.remove();
-      }
+    if (letsTrackWidgetId && typeof letsTrackWidgetId === 'string' && letsTrackWidgetId.trim().length > 10) {
+      window.LetsTrackConfig = {
+        websiteId: letsTrackWidgetId,
+        businessGroupId: businessData?.businessGroup?.id || undefined
+      };
 
       const script = document.createElement('script');
       script.id = 'letstrack-widget-script';
@@ -59,14 +72,12 @@ export default function PublicBusinessWebsite() {
       script.setAttribute('data-api-key', letsTrackWidgetId);
       script.async = true;
       document.body.appendChild(script);
-    } else {
-      // Remove any previously injected script if current business has no valid API key
-      const existingScript = document.getElementById('letstrack-widget-script');
-      if (existingScript) existingScript.remove();
-      const existingRoot = document.getElementById('letstrack-widget-root');
-      if (existingRoot) existingRoot.remove();
     }
-  }, [websiteConfig]);
+
+    return () => {
+      cleanupLetsTrackWidget();
+    };
+  }, [websiteConfig, businessData?.businessGroup?.id]);
 
   const fetchWebsiteData = async () => {
     setLoading(true);

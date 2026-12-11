@@ -1,5 +1,6 @@
 const { PrismaClient } = require('@prisma/client');
 const bcrypt = require('bcryptjs');
+const { provisionLetsTrackTenant } = require('../services/letsTrackService');
 const prisma = new PrismaClient();
 
 // 1. Check if business already exists in ManaCity DB by googlePlaceId or businessGroupId
@@ -333,10 +334,14 @@ exports.verifyClaimRequest = async (req, res) => {
         data: {
           ownerId: resolvedOwnerId,
           isAllotted: true,
-          claimStatus: 'CLAIMED'
+          claimStatus: 'CLAIMED',
+          // Reset any stale LetsTrack binding before re-provisioning for verified client
+          letsTrackApiKey: null,
+          letsTrackTenantId: null
         },
         include: {
-          owner: { select: { id: true, name: true, email: true, role: true } }
+          owner: { select: { id: true, name: true, email: true, role: true } },
+          directoryListing: { select: { slug: true } }
         }
       });
 
@@ -345,6 +350,27 @@ exports.verifyClaimRequest = async (req, res) => {
           where: { businessGroupId: targetGroup.id, heldForClaim: true },
           data: { heldForClaim: false, status: 'NEW' }
         }).catch(() => {});
+      }
+
+      if (updatedBusiness.owner && updatedBusiness.owner.role !== 'SUPER_ADMIN') {
+        provisionLetsTrackTenant({
+          businessGroupId: updatedBusiness.id,
+          businessGroup: updatedBusiness,
+          ownerUser: updatedBusiness.owner,
+          businessName: updatedBusiness.name,
+          domain: `https://manacity.in/site/${updatedBusiness.directoryListing?.slug || updatedBusiness.id}`,
+          ownerName: updatedBusiness.owner.name || updatedBusiness.name,
+          ownerEmail: updatedBusiness.owner.email
+        })
+          .then(async (ltRes) => {
+            if (ltRes && ltRes.apiKey) {
+              await prisma.businessGroup.update({
+                where: { id: updatedBusiness.id },
+                data: { letsTrackApiKey: ltRes.apiKey, letsTrackTenantId: ltRes.tenantId }
+              });
+            }
+          })
+          .catch((err) => console.warn('Claim approval LetsTrack provisioning warning:', err.message));
       }
     }
 
