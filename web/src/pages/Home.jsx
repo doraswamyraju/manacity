@@ -2309,11 +2309,13 @@ export default function Home({
           </div>
 
           <div>
-            <h4 style={{ fontSize: '0.92rem', fontWeight: 800, color: '#0f172a', margin: '0 0 1.15rem', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Legal & App</h4>
+            <h4 style={{ fontSize: '0.92rem', fontWeight: 800, color: '#0f172a', margin: '0 0 1.15rem', textTransform: 'uppercase', letterSpacing: '0.04em' }}>Legal & Support</h4>
             <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', fontSize: '0.88rem', color: '#475569' }}>
-              <button onClick={onNavigateToPrivacy} style={{ background: 'none', border: 'none', padding: 0, textAlign: 'left', color: '#475569', cursor: 'pointer', fontSize: '0.88rem' }}>Privacy Policy</button>
-              <button onClick={onNavigateToTerms} style={{ background: 'none', border: 'none', padding: 0, textAlign: 'left', color: '#475569', cursor: 'pointer', fontSize: '0.88rem' }}>Terms of Service</button>
-              <button onClick={onNavigateToDelete} style={{ background: 'none', border: 'none', padding: 0, textAlign: 'left', color: '#475569', cursor: 'pointer', fontSize: '0.88rem' }}>Delete Account</button>
+              <a href="/privacy" style={{ color: '#475569', textDecoration: 'none' }}>Privacy Policy</a>
+              <a href="/terms" style={{ color: '#475569', textDecoration: 'none' }}>Terms of Service</a>
+              <a href="/refund-policy" style={{ color: '#475569', textDecoration: 'none' }}>Refund & Cancellation Policy</a>
+              <a href="/contact" style={{ color: '#475569', textDecoration: 'none' }}>Contact Us</a>
+              <a href="/delete-account" style={{ color: '#475569', textDecoration: 'none' }}>Delete Account</a>
               {onNavigateToSuperAdmin && (
                 <button onClick={onNavigateToSuperAdmin} style={{ background: 'none', border: 'none', padding: 0, textAlign: 'left', color: '#94a3b8', cursor: 'pointer', fontSize: '0.8rem' }}>Super Admin</button>
               )}
@@ -2322,11 +2324,12 @@ export default function Home({
         </div>
 
         <div style={{ maxWidth: '1240px', margin: '0 auto', borderTop: '1px solid #f1f5f9', paddingTop: '2rem', display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '1rem', fontSize: '0.84rem', color: '#94a3b8' }}>
-          <div>© 2026 ManaCity Platform. All rights reserved. Exclusively serving Tirupati, India.</div>
-          <div style={{ display: 'flex', gap: '1rem' }}>
-            <span>Privacy</span>
-            <span>Terms</span>
-            <span>Sitemap</span>
+          <div>© 2026 ManaCity Platform (Rajugari Ventures). All rights reserved. Exclusively serving Tirupati, India.</div>
+          <div style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap' }}>
+            <a href="/privacy" style={{ color: '#94a3b8', textDecoration: 'none' }}>Privacy</a>
+            <a href="/terms" style={{ color: '#94a3b8', textDecoration: 'none' }}>Terms</a>
+            <a href="/refund-policy" style={{ color: '#94a3b8', textDecoration: 'none' }}>Refunds</a>
+            <a href="/contact" style={{ color: '#94a3b8', textDecoration: 'none' }}>Contact</a>
           </div>
         </div>
       </footer>
