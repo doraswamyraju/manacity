@@ -11,6 +11,8 @@ import AdminDashboard from './pages/AdminDashboard';
 import Home from './pages/Home';
 import PrivacyPolicy from './pages/PrivacyPolicy';
 import TermsOfService from './pages/TermsOfService';
+import RefundPolicy from './pages/RefundPolicy';
+import ContactUs from './pages/ContactUs';
 import DeleteAccount from './pages/DeleteAccount';
 import OnboardingWizard from './pages/OnboardingWizard';
 import WebsiteBuilder from './pages/WebsiteBuilder';
@@ -72,6 +74,8 @@ function App() {
       location.pathname === '/print-review-qr' ||
       location.pathname === '/privacy' ||
       location.pathname === '/terms' ||
+      location.pathname === '/refund-policy' ||
+      location.pathname === '/contact' ||
       location.pathname === '/delete-account';
 
     if (isPublicRoute) {
@@ -182,6 +186,8 @@ function App() {
       {/* Compliance / Landing Pages */}
       <Route path="/privacy" element={<PrivacyPolicy />} />
       <Route path="/terms" element={<TermsOfService />} />
+      <Route path="/refund-policy" element={<RefundPolicy />} />
+      <Route path="/contact" element={<ContactUs />} />
       <Route path="/delete-account" element={<DeleteAccount />} />
 
       {/* Review System Pages */}

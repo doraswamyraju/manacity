@@ -1,24 +1,51 @@
 import React, { useState, useEffect } from 'react';
 import axios from 'axios';
-import { ArrowLeft, Check, CreditCard, ShieldAlert } from 'lucide-react';
+import {
+  ArrowLeft,
+  Check,
+  CreditCard,
+  ShieldCheck,
+  Calendar,
+  Zap,
+  AlertCircle,
+  CheckCircle2
+} from 'lucide-react';
+import { startRazorpayCheckout } from '../utils/razorpayCheckout';
+
+const formatNextMonthDate = (deferMonths = 1) => {
+  const d = new Date();
+  const origDay = d.getDate();
+  const res = new Date(d.getTime());
+  res.setDate(1);
+  res.setMonth(res.getMonth() + Number(deferMonths || 0));
+  const maxDay = new Date(res.getFullYear(), res.getMonth() + 1, 0).getDate();
+  res.setDate(Math.min(origDay, maxDay));
+  return res.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+};
 
 function Billing({ onBack }) {
   const [subscription, setSubscription] = useState(null);
-  const [tiers, setTiers] = useState({});
+  const [plans, setPlans] = useState([]);
+  const [transactions, setTransactions] = useState([]);
+  const [razorpayReady, setRazorpayReady] = useState(false);
+  const [razorpayMode, setRazorpayMode] = useState('TEST');
   const [loading, setLoading] = useState(true);
-  const [upgrading, setUpgrading] = useState(false);
+  const [processingPlanKey, setProcessingPlanKey] = useState(null);
   const [error, setError] = useState('');
+  const [successMsg, setSuccessMsg] = useState('');
 
-  useEffect(() => {
-    fetchSubscription();
-  }, []);
-
-  const fetchSubscription = async () => {
+  const fetchBillingData = async () => {
     setLoading(true);
     try {
-      const response = await axios.get('/api/subscription');
-      setSubscription(response.data.subscription);
-      setTiers(response.data.availableTiers);
+      const [cfgRes, histRes] = await Promise.all([
+        axios.get('/api/payments/config'),
+        axios.get('/api/payments/my-history')
+      ]);
+      setPlans(cfgRes.data?.plans || []);
+      setRazorpayReady(Boolean(cfgRes.data?.razorpayConfigured));
+      setRazorpayMode(cfgRes.data?.mode || 'TEST');
+      setSubscription(histRes.data?.subscription || null);
+      setTransactions(histRes.data?.transactions || []);
     } catch (err) {
       setError('Could not load billing details.');
     } finally {
@@ -26,32 +53,46 @@ function Billing({ onBack }) {
     }
   };
 
-  const handleUpgrade = async (tierName) => {
+  useEffect(() => {
+    fetchBillingData();
+  }, []);
+
+  const handleActivatePlan = async (plan) => {
     setError('');
-    setUpgrading(true);
+    setSuccessMsg('');
+    setProcessingPlanKey(plan.planKey);
     try {
-      const response = await axios.post('/api/subscription/checkout', { tier: tierName });
-      if (response.data.checkoutUrl) {
-        // Redirect to mock Stripe payment checkout page
-        window.location.href = response.data.checkoutUrl;
+      const result = await startRazorpayCheckout({
+        planKey: plan.planKey,
+        purpose: plan.purpose || 'SUBSCRIPTION'
+      });
+      if (result.cancelled) {
+        setProcessingPlanKey(null);
+        return;
+      }
+      if (result.verified) {
+        setSuccessMsg(result.message || 'AutoPay mandate activated successfully!');
+        await fetchBillingData();
       }
     } catch (err) {
-      setError('Upgrade checkouts are temporarily offline.');
-      setUpgrading(false);
+      setError(err.message || 'Could not complete Razorpay checkout.');
+    } finally {
+      setProcessingPlanKey(null);
     }
   };
 
   if (loading) {
     return (
-      <div style={{ maxWidth: '800px', width: '100%', color: 'var(--text-secondary)' }}>
-        <p>Loading billing configuration...</p>
+      <div style={{ maxWidth: '920px', margin: '0 auto', padding: '2rem', color: 'var(--text-secondary)' }}>
+        <p>Loading ManaCity billing & AutoPay plans...</p>
       </div>
     );
   }
 
   return (
-    <div style={{ maxWidth: '900px', width: '100%', textAlign: 'left' }}>
-      <button 
+    <div style={{ maxWidth: '1040px', width: '100%', margin: '0 auto', padding: '1.5rem 1rem 3rem', textAlign: 'left' }}>
+      <button
+        type="button"
         onClick={onBack}
         style={{
           display: 'inline-flex',
@@ -61,124 +102,253 @@ function Billing({ onBack }) {
           border: 'none',
           color: 'var(--text-secondary)',
           cursor: 'pointer',
-          marginBottom: '1.5rem',
-          fontSize: '0.95rem'
+          marginBottom: '1.25rem',
+          fontSize: '0.92rem',
+          fontWeight: 700
         }}
       >
         <ArrowLeft size={16} /> Back to Dashboard
       </button>
 
       {error && (
-        <div style={{
-          backgroundColor: 'rgba(239, 68, 68, 0.1)',
-          border: '1px solid var(--accent-error)',
-          color: 'var(--accent-error)',
-          padding: '0.75rem',
-          borderRadius: 'var(--radius-sm)',
-          marginBottom: '1.5rem'
-        }}>
-          {error}
+        <div
+          style={{
+            backgroundColor: 'rgba(239, 68, 68, 0.12)',
+            border: '1px solid #ef4444',
+            color: '#ef4444',
+            padding: '0.85rem 1rem',
+            borderRadius: '12px',
+            marginBottom: '1.25rem',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '0.5rem',
+            fontWeight: 600,
+            fontSize: '0.88rem'
+          }}
+        >
+          <AlertCircle size={18} /> {error}
         </div>
       )}
 
-      {/* Current Active Plan Overview */}
-      <div className="glass-card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '2.5rem', borderLeft: '4px solid var(--accent-primary)' }}>
+      {successMsg && (
+        <div
+          style={{
+            backgroundColor: 'rgba(16, 185, 129, 0.14)',
+            border: '1px solid #10b981',
+            color: '#10b981',
+            padding: '0.85rem 1rem',
+            borderRadius: '12px',
+            marginBottom: '1.25rem',
+            display: 'flex',
+            alignItems: 'center',
+            gap: '0.5rem',
+            fontWeight: 700,
+            fontSize: '0.88rem'
+          }}
+        >
+          <CheckCircle2 size={18} /> {successMsg}
+        </div>
+      )}
+
+      {/* Current Active Subscription & Mandate Summary */}
+      <div
+        className="glass-card"
+        style={{
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          flexWrap: 'wrap',
+          gap: '1rem',
+          marginBottom: '2rem',
+          borderLeft: '4px solid #10b981'
+        }}
+      >
         <div>
-          <span style={{ fontSize: '0.85rem', color: 'var(--text-muted)', fontWeight: 600, uppercase: 'true' }}>CURRENT ACTIVE PLAN</span>
-          <h2 style={{ fontSize: '2rem', fontWeight: 800, color: 'var(--text-primary)', margin: '0.2rem 0' }}>
-            ManaCity <span className="gradient-text">{subscription?.tier}</span>
+          <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', fontWeight: 800, letterSpacing: '0.05em' }}>
+            ACTIVE MANACITY PLAN & AUTOPAY MANDATE
+          </span>
+          <h2 style={{ fontSize: '1.75rem', fontWeight: 900, color: 'var(--text-primary)', margin: '0.2rem 0' }}>
+            ManaCity <span className="gradient-text">{subscription?.tier || 'FREE'}</span>
           </h2>
-          <p style={{ color: 'var(--text-secondary)', fontSize: '0.95rem' }}>
-            Locations limit: <strong>{subscription?.locationLimit}</strong> branches | Website limit: <strong>{subscription?.websiteLimit}</strong> builders
+          <p style={{ color: 'var(--text-secondary)', fontSize: '0.88rem', margin: 0 }}>
+            Locations: <strong>{subscription?.locationLimit || 1}</strong> • Storefronts: <strong>{subscription?.websiteLimit || 1}</strong>
+            {subscription?.hasLiveTracking ? ' • Live Tracking: ACTIVE' : ''}
           </p>
         </div>
+
         <div style={{ textAlign: 'right' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', color: 'var(--accent-success)', fontWeight: 600 }}>
-            <Check size={18} /> Active Account
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', color: '#10b981', fontWeight: 800, fontSize: '0.9rem' }}>
+            <ShieldCheck size={18} />
+            {subscription?.autopayStatus ? `AutoPay ${subscription.autopayStatus}` : (subscription?.status || 'ACTIVE')}
           </div>
-          {subscription?.expiresAt && (
-            <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-              Renews: {new Date(subscription.expiresAt).toLocaleDateString()}
-            </span>
+          {subscription?.nextBillingAt && (
+            <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginTop: '0.25rem' }}>
+              Next AutoPay (₹{subscription.monthlyAmountInr}/mo):{' '}
+              <strong>{new Date(subscription.nextBillingAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}</strong>
+            </div>
           )}
         </div>
       </div>
 
-      <h3 style={{ fontSize: '1.5rem', fontWeight: 700, marginBottom: '1.5rem', color: 'var(--text-primary)' }}>Available Subscription Plans</h3>
-      
-      {/* Plans Pricing Grid */}
-      <div style={{
-        display: 'grid',
-        gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))',
-        gap: '1.5rem'
-      }}>
-        {Object.keys(tiers).map(tierName => {
-          const tier = tiers[tierName];
-          const isActive = subscription?.tier === tierName;
+      {/* Plans Grid */}
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem', marginBottom: '1.15rem' }}>
+        <div>
+          <h3 style={{ fontSize: '1.35rem', fontWeight: 900, margin: 0, color: 'var(--text-primary)' }}>
+            Business Plans & AutoPay Add-ons
+          </h3>
+          <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', margin: '0.25rem 0 0' }}>
+            Pay only the one-time onboarding fee today via UPI AutoPay / Card — monthly recurring charges start next month on the same date.
+          </p>
+        </div>
+        <span style={{ fontSize: '0.74rem', fontWeight: 800, padding: '0.28rem 0.65rem', borderRadius: '999px', backgroundColor: 'rgba(37,99,235,0.12)', color: '#3b82f6' }}>
+          Secured by Razorpay {razorpayReady ? `(${razorpayMode})` : '(Setup Pending)'}
+        </span>
+      </div>
+
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(290px, 1fr))', gap: '1.25rem', marginBottom: '2.5rem' }}>
+        {plans.map((plan) => {
+          const isAutoPay = plan.billingMode !== 'ONE_TIME';
+          const isBusy = processingPlanKey === plan.planKey;
+          const nextChargeDate = formatNextMonthDate(plan.deferFirstChargeMonths ?? 1);
+          const todayFee = Number(plan.onboardingFeeInr || 0);
+          const monthlyFee = Number(plan.priceInr || 0);
 
           return (
-            <div 
-              key={tierName} 
-              className="glass-card" 
+            <div
+              key={plan.planKey}
+              className="glass-card"
               style={{
                 display: 'flex',
                 flexDirection: 'column',
                 justifyContent: 'space-between',
-                border: isActive ? '2px solid var(--accent-success)' : '1px solid var(--glass-border)',
-                transform: isActive ? 'scale(1.02)' : 'none',
-                position: 'relative'
+                border: plan.planKey === 'BUSINESS_ONBOARDING_AUTOPAY' ? '2px solid #10b981' : '1px solid var(--glass-border)',
+                gap: '1rem'
               }}
             >
-              {isActive && (
-                <span style={{
-                  position: 'absolute',
-                  top: '-12px',
-                  right: '1.5rem',
-                  backgroundColor: 'var(--accent-success)',
-                  color: '#fff',
-                  fontSize: '0.75rem',
-                  fontWeight: 700,
-                  padding: '0.25rem 0.75rem',
-                  borderRadius: 'var(--radius-full)'
-                }}>
-                  CURRENT PLAN
-                </span>
-              )}
-
               <div>
-                <h4 style={{ fontSize: '1.4rem', fontWeight: 700, marginBottom: '0.5rem', color: 'var(--text-primary)' }}>{tierName}</h4>
-                <div style={{ display: 'flex', alignItems: 'baseline', gap: '0.25rem', marginBottom: '1.5rem' }}>
-                  <span style={{ fontSize: '2rem', fontWeight: 800, color: 'var(--text-primary)' }}>{tier.price === 0 ? '₹0' : `₹${tier.price}`}</span>
-                  <span style={{ color: 'var(--text-muted)', fontSize: '0.9rem' }}>/month</span>
+                <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.7rem', fontWeight: 900, padding: '0.2rem 0.6rem', borderRadius: '8px', backgroundColor: isAutoPay ? 'rgba(16,185,129,0.14)' : 'rgba(99,102,241,0.14)', color: isAutoPay ? '#10b981' : '#6366f1', marginBottom: '0.65rem' }}>
+                  <Zap size={12} /> {isAutoPay ? 'UPI / CARD AUTOPAY MANDATE' : 'ONE-TIME SERVICE'}
                 </div>
 
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', fontSize: '0.9rem', color: 'var(--text-secondary)', marginBottom: '2rem' }}>
-                  <span style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                    <Check size={16} style={{ color: 'var(--accent-success)' }} /> Up to {tier.locationLimit} Location{tier.locationLimit > 1 ? 's' : ''}
-                  </span>
-                  <span style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                    <Check size={16} style={{ color: 'var(--accent-success)' }} /> Up to {tier.websiteLimit} Generated Website{tier.websiteLimit > 1 ? 's' : ''}
-                  </span>
-                  <span style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                    <Check size={16} style={{ color: 'var(--accent-success)' }} /> Gamified Tasks Engine
-                  </span>
-                  <span style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                    <Check size={16} style={{ color: 'var(--accent-success)' }} /> Review request campaigns
-                  </span>
+                <h4 style={{ fontSize: '1.15rem', fontWeight: 900, margin: '0 0 0.35rem', color: 'var(--text-primary)' }}>
+                  {plan.title}
+                </h4>
+                {plan.description && (
+                  <p style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', margin: '0 0 1rem', lineHeight: 1.45 }}>
+                    {plan.description}
+                  </p>
+                )}
+
+                {/* Clear Day-1 vs Monthly Schedule Box */}
+                <div style={{ padding: '0.85rem', borderRadius: '12px', backgroundColor: 'rgba(15, 23, 42, 0.35)', border: '1px solid var(--glass-border)', marginBottom: '1rem' }}>
+                  {isAutoPay ? (
+                    <>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
+                        <span style={{ fontSize: '0.76rem', color: 'var(--text-muted)', fontWeight: 700 }}>Pay Today (Onboarding):</span>
+                        <span style={{ fontSize: '1.45rem', fontWeight: 900, color: 'var(--text-primary)' }}>₹{todayFee}</span>
+                      </div>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginTop: '0.35rem' }}>
+                        <span style={{ fontSize: '0.76rem', color: 'var(--text-muted)', fontWeight: 700 }}>Monthly AutoPay:</span>
+                        <span style={{ fontSize: '1rem', fontWeight: 800, color: '#10b981' }}>₹{monthlyFee}/month</span>
+                      </div>
+                      <div style={{ marginTop: '0.5rem', paddingTop: '0.45rem', borderTop: '1px dashed var(--glass-border)', fontSize: '0.74rem', color: '#38bdf8', display: 'flex', alignItems: 'center', gap: '0.35rem', fontWeight: 700 }}>
+                        <Calendar size={13} /> 1st monthly auto-debit on {nextChargeDate}
+                      </div>
+                    </>
+                  ) : (
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
+                      <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)', fontWeight: 700 }}>One-Time Fee:</span>
+                      <span style={{ fontSize: '1.5rem', fontWeight: 900, color: 'var(--text-primary)' }}>₹{todayFee || monthlyFee}</span>
+                    </div>
+                  )}
+                </div>
+
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', fontSize: '0.84rem', color: 'var(--text-secondary)' }}>
+                  {(plan.features || []).map((feat, idx) => (
+                    <span key={idx} style={{ display: 'flex', alignItems: 'flex-start', gap: '0.45rem' }}>
+                      <Check size={15} style={{ color: '#10b981', marginTop: '2px', flexShrink: 0 }} />
+                      <span>{feat}</span>
+                    </span>
+                  ))}
                 </div>
               </div>
 
-              <button 
-                className={`btn ${isActive ? 'btn-secondary' : 'btn-primary'}`}
-                disabled={isActive || upgrading}
-                onClick={() => handleUpgrade(tierName)}
-                style={{ width: '100%', height: '42px' }}
+              <button
+                type="button"
+                disabled={isBusy || !razorpayReady}
+                onClick={() => handleActivatePlan(plan)}
+                style={{
+                  width: '100%',
+                  padding: '0.82rem 1rem',
+                  borderRadius: '11px',
+                  border: 'none',
+                  backgroundColor: !razorpayReady ? '#475569' : '#2563eb',
+                  color: '#ffffff',
+                  fontWeight: 800,
+                  fontSize: '0.88rem',
+                  cursor: isBusy || !razorpayReady ? 'not-allowed' : 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: '0.45rem'
+                }}
               >
-                {isActive ? 'Current Active' : upgrading ? 'Redirecting...' : 'Upgrade Plan'}
+                <CreditCard size={16} />
+                {!razorpayReady
+                  ? 'Razorpay Setup Pending'
+                  : isBusy
+                    ? 'Opening Razorpay...'
+                    : isAutoPay
+                      ? `Pay ₹${todayFee} & Enable AutoPay`
+                      : `Pay ₹${todayFee || monthlyFee} Now`}
               </button>
             </div>
           );
         })}
+      </div>
+
+      {/* Payment & Invoice History */}
+      <div className="glass-card">
+        <h3 style={{ fontSize: '1.1rem', fontWeight: 800, margin: '0 0 0.85rem', color: 'var(--text-primary)' }}>
+          Invoices & AutoPay Payment History
+        </h3>
+        {transactions.length === 0 ? (
+          <p style={{ fontSize: '0.86rem', color: 'var(--text-secondary)', margin: 0 }}>
+            No payments recorded yet.
+          </p>
+        ) : (
+          <div style={{ overflowX: 'auto' }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.82rem' }}>
+              <thead>
+                <tr style={{ textAlign: 'left', color: 'var(--text-muted)', borderBottom: '1px solid var(--glass-border)' }}>
+                  <th style={{ padding: '0.6rem 0.5rem' }}>Invoice</th>
+                  <th style={{ padding: '0.6rem 0.5rem' }}>Plan</th>
+                  <th style={{ padding: '0.6rem 0.5rem' }}>Paid</th>
+                  <th style={{ padding: '0.6rem 0.5rem' }}>Monthly AutoPay</th>
+                  <th style={{ padding: '0.6rem 0.5rem' }}>Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                {transactions.map((tx) => (
+                  <tr key={tx.id} style={{ borderBottom: '1px solid var(--glass-border)' }}>
+                    <td style={{ padding: '0.65rem 0.5rem', fontWeight: 700, color: '#38bdf8' }}>
+                      {tx.invoiceNumber || 'Pending'}
+                      <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', fontWeight: 500 }}>
+                        {new Date(tx.createdAt).toLocaleDateString('en-IN')}
+                      </div>
+                    </td>
+                    <td style={{ padding: '0.65rem 0.5rem', fontWeight: 700 }}>{tx.planTitle || tx.planKey}</td>
+                    <td style={{ padding: '0.65rem 0.5rem', fontWeight: 800, color: '#10b981' }}>₹{tx.amountPaidInr || 0}</td>
+                    <td style={{ padding: '0.65rem 0.5rem' }}>
+                      {tx.monthlyAmountInr > 0 ? `₹${tx.monthlyAmountInr}/mo` : 'One-Time'}
+                    </td>
+                    <td style={{ padding: '0.65rem 0.5rem', fontWeight: 800 }}>{tx.status}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
     </div>
   );

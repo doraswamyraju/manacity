@@ -26,12 +26,19 @@ const externalLeadRoutes = require('./routes/externalLeadRoutes');
 const marketingRoutes = require('./routes/marketingRoutes');
 const lmsRoutes = require('./routes/lmsRoutes');
 const quickBookingRoutes = require('./routes/quickBookingRoutes');
+const paymentRoutes = require('./routes/paymentRoutes');
+const paymentController = require('./controllers/paymentController');
 
 const path = require('path');
 
 // Middleware
 app.use(cors());
-app.use(express.json({ limit: '50mb' }));
+app.use(express.json({
+  limit: '50mb',
+  verify: (req, res, buf) => {
+    req.rawBody = buf.toString('utf8');
+  }
+}));
 app.use(express.urlencoded({ limit: '50mb', extended: true }));
 app.use('/uploads', express.static(path.join(process.cwd(), 'uploads')));
 
@@ -58,6 +65,7 @@ app.use('/api/external-leads', externalLeadRoutes);
 app.use('/api/marketing', marketingRoutes);
 app.use('/api/lms', lmsRoutes);
 app.use('/api/quick-bookings', quickBookingRoutes);
+app.use('/api/payments', paymentRoutes);
 
 // Public System Settings & Categories
 app.get('/api/public/url-settings', systemSettingsController.getUrlSettings);
@@ -89,6 +97,7 @@ app.listen(PORT, () => {
       const { seedTravelTaxiLibrary } = require('./seedTravelTaxiLibrary');
       seedTravelTaxiLibrary().catch((err) => console.warn('Travel/Taxi seed warning:', err.message));
       categoryController.seedDefaultCategories().catch((err) => console.warn('Category seed warning:', err.message));
+      paymentController.seedDefaultPaymentPlans().catch((err) => console.warn('Payment plans seed warning:', err.message));
       startScheduledPostCron(60000);
     })
     .catch((error) => {

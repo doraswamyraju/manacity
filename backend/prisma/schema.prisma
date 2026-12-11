@@ -219,22 +219,30 @@ enum SubscriptionStatus {
 }
 
 model Subscription {
-  id                  String             @id @default(auto()) @map("_id") @db.ObjectId
-  businessGroupId     String             @db.ObjectId
-  businessGroup       BusinessGroup      @relation(fields: [businessGroupId], references: [id], onDelete: Cascade)
-  tier                SubscriptionTier   @default(FREE)
-  status              SubscriptionStatus @default(ACTIVE)
-  expiresAt           DateTime?
-  locationLimit       Int                @default(1)
-  websiteLimit        Int                @default(1)
-  hasAdvancedBuilder  Boolean            @default(false)
-  advancedBuilderPlan String?            // 'ANNUAL' or 'LIFETIME'
-  builderExpiresAt    DateTime?
-  hasLiveTracking     Boolean            @default(false)
-  liveTrackingPlan    String?            // 'MONTHLY', 'ANNUAL', or 'LIFETIME'
-  liveTrackingExpiresAt DateTime?
-  createdAt           DateTime           @default(now())
-  updatedAt           DateTime           @updatedAt
+  id                     String             @id @default(auto()) @map("_id") @db.ObjectId
+  businessGroupId        String             @db.ObjectId
+  businessGroup          BusinessGroup      @relation(fields: [businessGroupId], references: [id], onDelete: Cascade)
+  tier                   SubscriptionTier   @default(FREE)
+  status                 SubscriptionStatus @default(ACTIVE)
+  expiresAt              DateTime?
+  locationLimit          Int                @default(1)
+  websiteLimit           Int                @default(1)
+  hasAdvancedBuilder     Boolean            @default(false)
+  advancedBuilderPlan    String?            // 'ANNUAL' or 'LIFETIME'
+  builderExpiresAt       DateTime?
+  hasLiveTracking        Boolean            @default(false)
+  liveTrackingPlan       String?            // 'MONTHLY', 'ANNUAL', or 'LIFETIME'
+  liveTrackingExpiresAt  DateTime?
+  // Razorpay AutoPay Mandate Tracking
+  razorpaySubscriptionId String?
+  razorpayPlanId         String?
+  autopayStatus          String?            // CREATED, AUTHENTICATED, ACTIVE, PENDING, HALTED, CANCELLED
+  onboardingFeePaid      Float              @default(0)
+  monthlyAmountInr       Float              @default(0)
+  nextBillingAt          DateTime?
+  paidCount              Int                @default(0)
+  createdAt              DateTime           @default(now())
+  updatedAt              DateTime           @updatedAt
 }
 
 model Location {
@@ -889,19 +897,57 @@ model CityWaitlist {
 }
 
 
-// Super Admin Configurable Subscription & Addon Pricing
+// Super Admin Configurable Subscription & Addon Pricing (Auto-Synced to Razorpay AutoPay Plans)
 model PlatformPlanPriceConfig {
   id                     String   @id @default(auto()) @map("_id") @db.ObjectId
-  planKey                String   @unique // 'FREE', 'PRO_MONTHLY', 'PRO_ANNUAL', 'BUILDER_ANNUAL', 'BUILDER_LIFETIME'
+  planKey                String   @unique // 'BUSINESS_ONBOARDING_AUTOPAY', 'LIVE_TRACKING_MONTHLY', 'PRO_MONTHLY', etc.
   title                  String
   description            String?
-  priceInr               Float
-  interval               String   @default("ANNUAL") // MONTHLY, ANNUAL, LIFETIME
+  purpose                String   @default("SUBSCRIPTION") // BUSINESS_ONBOARDING, LIVE_TRACKING_ADDON, SUBSCRIPTION, GBP_SETUP
+  billingMode            String   @default("AUTOPAY_MONTHLY") // AUTOPAY_MONTHLY, ONE_TIME
+  onboardingFeeInr       Float    @default(0) // Upfront one-time fee charged immediately on Day 1
+  priceInr               Float                // Monthly recurring AutoPay charge (or one-time price if ONE_TIME)
+  deferFirstChargeMonths Int      @default(1) // 1 = Onboard Jan 1 -> monthly AutoPay starts Feb 1
+  totalBillingCycles     Int      @default(60) // 60 months (5 years) UPI AutoPay safe max
+  interval               String   @default("MONTHLY") // MONTHLY, ANNUAL, LIFETIME
   features               String[]
   isActive               Boolean  @default(true)
   discountPercentage     Float    @default(0.0)
+  razorpayPlanId         String?  // Auto-created & cached via Razorpay Plans API
+  razorpaySyncedPrice    Float?   // Tracks which monthly priceInr was synced to razorpayPlanId
+  razorpayKeyPrefix      String?  // 'rzp_test' or 'rzp_live' so Test->Live swap auto-creates a fresh Live Plan ID
   createdAt              DateTime @default(now())
   updatedAt              DateTime @updatedAt
+}
+
+// Unified Razorpay AutoPay Mandate & Payment Transaction Ledger
+model PaymentTransaction {
+  id                     String    @id @default(auto()) @map("_id") @db.ObjectId
+  businessGroupId        String?   @db.ObjectId
+  userId                 String?   @db.ObjectId
+  purpose                String    // BUSINESS_ONBOARDING, PROFILE_CLAIM, LIVE_TRACKING_ADDON, SUBSCRIPTION, GBP_SETUP
+  planKey                String
+  planTitle              String?
+  billingMode            String    @default("AUTOPAY_MONTHLY")
+  onboardingFeeInr       Float     @default(0)
+  monthlyAmountInr       Float     @default(0)
+  amountPaidInr          Float     @default(0)
+  currency               String    @default("INR")
+  razorpaySubscriptionId String?
+  razorpayPlanId         String?
+  razorpayPaymentId      String?
+  razorpayOrderId        String?
+  razorpaySignature      String?
+  firstRecurringAt       DateTime?
+  status                 String    @default("CREATED") // CREATED, AUTHENTICATED, PAID, FAILED, REFUNDED, MANUAL_OVERRIDE
+  invoiceNumber          String?
+  customerName           String?
+  customerEmail          String?
+  customerPhone          String?
+  notes                  String?
+  metadata               Json?
+  createdAt              DateTime  @default(now())
+  updatedAt              DateTime  @updatedAt
 }
 
 // Super Admin Dynamic Website Block & Layout Library (Headers, Heroes, About, Services, etc.)

@@ -816,34 +816,69 @@ exports.getSubscriptionPlans = async (req, res) => {
   }
 };
 
-// 8c. Create or Update Subscription & Builder Plan Pricing
+// 8c. Create or Update Subscription & AutoPay Plan Pricing
 exports.upsertSubscriptionPlan = async (req, res) => {
   try {
-    const { planKey, title, description, priceInr, interval, features, isActive, discountPercentage } = req.body;
+    const {
+      planKey,
+      title,
+      description,
+      purpose,
+      billingMode,
+      onboardingFeeInr,
+      priceInr,
+      deferFirstChargeMonths,
+      totalBillingCycles,
+      interval,
+      features,
+      isActive,
+      discountPercentage
+    } = req.body;
+
     if (!planKey || !title) {
       return res.status(400).json({ error: 'planKey and title are required.' });
     }
 
+    const numericMonthly = Number(priceInr) || 0;
+    const numericOnboarding = Math.max(0, Number(onboardingFeeInr) || 0);
+    const deferMonths = deferFirstChargeMonths !== undefined && deferFirstChargeMonths !== null
+      ? Math.max(0, Number(deferFirstChargeMonths))
+      : 1;
+    const totalCycles = totalBillingCycles !== undefined && totalBillingCycles !== null
+      ? Math.min(Math.max(1, Number(totalBillingCycles)), 120)
+      : 60;
+
+    const existing = await prisma.platformPlanPriceConfig.findUnique({ where: { planKey } });
+    const priceChanged = existing && Number(existing.priceInr) !== numericMonthly;
+
+    const updateData = {
+      title,
+      description: description || null,
+      purpose: purpose || existing?.purpose || 'SUBSCRIPTION',
+      billingMode: billingMode || existing?.billingMode || 'AUTOPAY_MONTHLY',
+      onboardingFeeInr: numericOnboarding,
+      priceInr: numericMonthly,
+      deferFirstChargeMonths: deferMonths,
+      totalBillingCycles: totalCycles,
+      interval: interval || (billingMode === 'ONE_TIME' ? 'LIFETIME' : 'MONTHLY'),
+      features: Array.isArray(features) ? features : [],
+      isActive: isActive !== undefined ? Boolean(isActive) : true,
+      discountPercentage: Number(discountPercentage) || 0
+    };
+
+    // If monthly AutoPay price changed, clear cached Razorpay Plan ID so next checkout auto-creates updated Razorpay Plan
+    if (priceChanged) {
+      updateData.razorpayPlanId = null;
+      updateData.razorpaySyncedPrice = null;
+      updateData.razorpayKeyPrefix = null;
+    }
+
     const updatedPlan = await prisma.platformPlanPriceConfig.upsert({
       where: { planKey },
-      update: {
-        title,
-        description: description || null,
-        priceInr: Number(priceInr) || 0,
-        interval: interval || 'ANNUAL',
-        features: Array.isArray(features) ? features : [],
-        isActive: isActive !== undefined ? Boolean(isActive) : true,
-        discountPercentage: Number(discountPercentage) || 0
-      },
+      update: updateData,
       create: {
         planKey,
-        title,
-        description: description || null,
-        priceInr: Number(priceInr) || 0,
-        interval: interval || 'ANNUAL',
-        features: Array.isArray(features) ? features : [],
-        isActive: isActive !== undefined ? Boolean(isActive) : true,
-        discountPercentage: Number(discountPercentage) || 0
+        ...updateData
       }
     });
 
