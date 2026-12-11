@@ -15,6 +15,12 @@ const optionalAuth = (req, res, next) => {
 // Public / Customer Create Booking
 router.post('/', optionalAuth, quickBookingController.createQuickBooking);
 
+// Public Live Tracking (Customer by bookingCode & Technician by secret techToken)
+router.get('/track/:bookingCode', quickBookingController.getPublicTrackBooking);
+router.get('/tech/:techToken', quickBookingController.getTechTrackBooking);
+router.post('/tech/:techToken/ping', quickBookingController.pingTechLocation);
+router.patch('/tech/:techToken/status', quickBookingController.updateTechBookingStatus);
+
 // Customer My Bookings
 router.get('/customer/my-bookings', auth, quickBookingController.getCustomerQuickBookings);
 

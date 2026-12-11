@@ -19,6 +19,8 @@ import PublicReviewLanding from './pages/PublicReviewLanding';
 import ReviewPosterPrint from './pages/ReviewPosterPrint';
 import PublicBusinessWebsite from './pages/PublicBusinessWebsite';
 import ServiceDetailsPage from './pages/ServiceDetailsPage';
+import LiveTrackBookingPage from './pages/LiveTrackBookingPage';
+import TechnicianTrackPage from './pages/TechnicianTrackPage';
 import SuperAdminDashboardLayout from './superadmin/SuperAdminDashboardLayout';
 import AdminDashboardLayout from './admin_dashboard/AdminDashboardLayout';
 import CustomerDashboardLayout from './customer_dashboard/CustomerDashboardLayout';
@@ -66,6 +68,7 @@ function App() {
       location.pathname.startsWith('/r/') ||
       location.pathname.startsWith('/site/') ||
       location.pathname.startsWith('/biz/') ||
+      location.pathname.startsWith('/track/') ||
       location.pathname === '/print-review-qr' ||
       location.pathname === '/privacy' ||
       location.pathname === '/terms' ||
@@ -165,6 +168,10 @@ function App() {
       <Route path="/:city/:category" element={<Home onNavigateToLogin={() => navigate('/login')} onNavigateToRegister={() => navigate('/register')} user={user} />} />
       <Route path="/biz/:slug" element={<PublicBusinessWebsite />} />
       <Route path="/site/:subdomain" element={<PublicBusinessWebsite />} />
+
+      {/* Public Quick Services Live Tracking Routes */}
+      <Route path="/track/tech/:techToken" element={<TechnicianTrackPage />} />
+      <Route path="/track/:bookingCode" element={<LiveTrackBookingPage />} />
 
 
       {/* Auth & Landing Routes */}

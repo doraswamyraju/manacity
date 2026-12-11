@@ -30,6 +30,47 @@ const generateBookingCode = () => {
 const generateOtp = () => String(Math.floor(1000 + Math.random() * 9000));
 const generateTechToken = () => crypto.randomBytes(16).toString('hex');
 
+const MAX_TRACKING_WINDOW_MS = 4 * 60 * 60 * 1000; // 4 hours privacy cap
+
+const haversineKm = (lat1, lng1, lat2, lng2) => {
+  const toRad = (deg) => (deg * Math.PI) / 180;
+  const R = 6371;
+  const dLat = toRad(lat2 - lat1);
+  const dLng = toRad(lng2 - lng1);
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) *
+    Math.sin(dLng / 2) * Math.sin(dLng / 2);
+  return R * (2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)));
+};
+
+const computeDistanceAndEta = (techLat, techLng, customerLat, customerLng) => {
+  if (
+    typeof techLat !== 'number' || typeof techLng !== 'number' ||
+    typeof customerLat !== 'number' || typeof customerLng !== 'number' ||
+    Number.isNaN(techLat) || Number.isNaN(techLng) ||
+    Number.isNaN(customerLat) || Number.isNaN(customerLng)
+  ) {
+    return { distanceKm: null, etaMinutes: null };
+  }
+  const rawKm = haversineKm(techLat, techLng, customerLat, customerLng);
+  const distanceKm = Math.round(rawKm * 10) / 10;
+  // Tirupati urban driving average ~22 km/h (with 1.25x road factor)
+  const roadKm = rawKm * 1.25;
+  const etaMinutes = rawKm < 0.15 ? 1 : Math.max(2, Math.round((roadKm / 22) * 60));
+  return { distanceKm, etaMinutes };
+};
+
+const isTrackingSessionActive = (booking) => {
+  if (!booking || !booking.liveTrackingEnabled) return false;
+  if (booking.status !== 'ON_THE_WAY') return false;
+  if (booking.trackingStartedAt) {
+    const elapsed = Date.now() - new Date(booking.trackingStartedAt).getTime();
+    if (elapsed > MAX_TRACKING_WINDOW_MS) return false;
+  }
+  return true;
+};
+
 // 1. PUBLIC: Create Quick Service Booking (from Hero Quick Services or Vendor Card)
 exports.createQuickBooking = async (req, res) => {
   try {
@@ -295,8 +336,12 @@ exports.updateAdminQuickBookingStatus = async (req, res) => {
 
     if (status === 'ON_THE_WAY') {
       data.trackingStartedAt = new Date();
+      data.trackingEndedAt = null;
     } else if (['ARRIVED', 'COMPLETED', 'CANCELLED'].includes(status)) {
       data.trackingEndedAt = new Date();
+      data.techLat = null;
+      data.techLng = null;
+      data.techHeading = null;
     }
 
     const updated = await prisma.quickServiceBooking.update({
@@ -387,14 +432,25 @@ exports.updateBusinessQuickBookingStatus = async (req, res) => {
     if (technicianName !== undefined) data.technicianName = technicianName;
     if (technicianPhone !== undefined) data.technicianPhone = technicianPhone;
 
+    if (['ASSIGNED', 'ACCEPTED'].includes(status) && canLiveTrack) {
+      data.liveTrackingEnabled = true;
+      if (!existing.techTrackingToken) {
+        data.techTrackingToken = generateTechToken();
+      }
+    }
+
     if (status === 'ON_THE_WAY') {
       data.trackingStartedAt = existing.trackingStartedAt || new Date();
+      data.trackingEndedAt = null;
       data.liveTrackingEnabled = canLiveTrack;
       if (canLiveTrack && !existing.techTrackingToken) {
         data.techTrackingToken = generateTechToken();
       }
     } else if (['ARRIVED', 'COMPLETED', 'CANCELLED'].includes(status)) {
       data.trackingEndedAt = new Date();
+      data.techLat = null;
+      data.techLng = null;
+      data.techHeading = null;
     }
 
     const updated = await prisma.quickServiceBooking.update({
@@ -431,5 +487,316 @@ exports.getCustomerQuickBookings = async (req, res) => {
   } catch (error) {
     console.error('Get customer quick bookings error:', error);
     return res.status(500).json({ error: 'Failed to load your bookings.' });
+  }
+};
+
+// 8. PUBLIC CUSTOMER TRACKING: Get Live Booking Status & GPS Map Payload
+exports.getPublicTrackBooking = async (req, res) => {
+  try {
+    const rawCode = String(req.params.bookingCode || '').trim().toUpperCase();
+    if (!rawCode) {
+      return res.status(400).json({ error: 'Booking code is required.' });
+    }
+
+    const booking = await prisma.quickServiceBooking.findUnique({
+      where: { bookingCode: rawCode },
+      include: {
+        businessGroup: {
+          select: {
+            id: true,
+            name: true,
+            logoUrl: true,
+            category: true,
+            mobileNumber: true,
+            whatsAppNumber: true,
+            subdomain: true,
+            avgResponseMinutes: true,
+            directoryListing: { select: { slug: true } }
+          }
+        }
+      }
+    });
+
+    if (!booking) {
+      return res.status(404).json({ error: 'Booking not found. Please check your booking code.' });
+    }
+
+    const liveMapActive = isTrackingSessionActive(booking);
+    const { distanceKm, etaMinutes } = liveMapActive
+      ? computeDistanceAndEta(booking.techLat, booking.techLng, booking.customerLat, booking.customerLng)
+      : { distanceKm: null, etaMinutes: null };
+
+    const trackingExpired =
+      Boolean(booking.liveTrackingEnabled) &&
+      booking.status === 'ON_THE_WAY' &&
+      Boolean(booking.trackingStartedAt) &&
+      Date.now() - new Date(booking.trackingStartedAt).getTime() > MAX_TRACKING_WINDOW_MS;
+
+    return res.json({
+      status: 'success',
+      booking: {
+        id: booking.id,
+        bookingCode: booking.bookingCode,
+        categorySlug: booking.categorySlug,
+        categoryName: booking.categoryName,
+        subServices: booking.subServices || [],
+        notes: booking.notes,
+        customerName: booking.customerName,
+        city: booking.city,
+        locality: booking.locality,
+        address: booking.address,
+        customerLat: booking.customerLat,
+        customerLng: booking.customerLng,
+        urgency: booking.urgency,
+        scheduledDate: booking.scheduledDate,
+        status: booking.status,
+        technicianName: booking.technicianName,
+        technicianPhone: booking.technicianPhone,
+        startOtp: booking.startOtp,
+        liveTrackingEnabled: Boolean(booking.liveTrackingEnabled),
+        liveMapActive,
+        trackingExpired,
+        // Privacy guard: coordinates exposed strictly while ON_THE_WAY and within 4h window
+        techLat: liveMapActive ? booking.techLat : null,
+        techLng: liveMapActive ? booking.techLng : null,
+        techHeading: liveMapActive ? booking.techHeading : null,
+        lastLocationAt: liveMapActive ? booking.lastLocationAt : null,
+        distanceKm,
+        etaMinutes,
+        trackingStartedAt: booking.trackingStartedAt,
+        trackingEndedAt: booking.trackingEndedAt,
+        customerRating: booking.customerRating,
+        customerReview: booking.customerReview,
+        createdAt: booking.createdAt,
+        updatedAt: booking.updatedAt,
+        businessGroup: booking.businessGroup
+          ? {
+              id: booking.businessGroup.id,
+              name: booking.businessGroup.name,
+              logoUrl: booking.businessGroup.logoUrl,
+              category: booking.businessGroup.category,
+              mobileNumber: booking.businessGroup.mobileNumber,
+              whatsAppNumber: booking.businessGroup.whatsAppNumber,
+              avgResponseMinutes: booking.businessGroup.avgResponseMinutes,
+              slug: booking.businessGroup.directoryListing?.slug || booking.businessGroup.subdomain || null
+            }
+          : null
+      }
+    });
+  } catch (error) {
+    console.error('Get public track booking error:', error);
+    return res.status(500).json({ error: 'Failed to load tracking information.' });
+  }
+};
+
+// 9. TECHNICIAN MOBILE BROADCASTER: Fetch Job Details by Secret Token
+exports.getTechTrackBooking = async (req, res) => {
+  try {
+    const techToken = String(req.params.techToken || '').trim();
+    if (!techToken) {
+      return res.status(400).json({ error: 'Invalid tracking link.' });
+    }
+
+    const booking = await prisma.quickServiceBooking.findFirst({
+      where: { techTrackingToken: techToken },
+      include: {
+        businessGroup: {
+          select: {
+            id: true,
+            name: true,
+            mobileNumber: true,
+            whatsAppNumber: true
+          }
+        }
+      }
+    });
+
+    if (!booking) {
+      return res.status(404).json({ error: 'Tracking link expired or invalid.' });
+    }
+
+    const liveMapActive = isTrackingSessionActive(booking);
+    const { distanceKm, etaMinutes } = liveMapActive
+      ? computeDistanceAndEta(booking.techLat, booking.techLng, booking.customerLat, booking.customerLng)
+      : { distanceKm: null, etaMinutes: null };
+
+    return res.json({
+      status: 'success',
+      booking: {
+        id: booking.id,
+        bookingCode: booking.bookingCode,
+        categoryName: booking.categoryName,
+        subServices: booking.subServices || [],
+        notes: booking.notes,
+        customerName: booking.customerName,
+        customerPhone: booking.customerPhone,
+        city: booking.city,
+        locality: booking.locality,
+        address: booking.address,
+        customerLat: booking.customerLat,
+        customerLng: booking.customerLng,
+        urgency: booking.urgency,
+        scheduledDate: booking.scheduledDate,
+        status: booking.status,
+        technicianName: booking.technicianName,
+        technicianPhone: booking.technicianPhone,
+        liveTrackingEnabled: Boolean(booking.liveTrackingEnabled),
+        liveMapActive,
+        techLat: liveMapActive ? booking.techLat : null,
+        techLng: liveMapActive ? booking.techLng : null,
+        lastLocationAt: booking.lastLocationAt,
+        trackingStartedAt: booking.trackingStartedAt,
+        trackingEndedAt: booking.trackingEndedAt,
+        distanceKm,
+        etaMinutes,
+        businessGroup: booking.businessGroup
+      }
+    });
+  } catch (error) {
+    console.error('Get tech track booking error:', error);
+    return res.status(500).json({ error: 'Failed to load technician job details.' });
+  }
+};
+
+// 10. TECHNICIAN MOBILE BROADCASTER: Receive Live GPS Coordinate Ping
+exports.pingTechLocation = async (req, res) => {
+  try {
+    const techToken = String(req.params.techToken || '').trim();
+    const { lat, lng, heading } = req.body;
+
+    const numLat = Number(lat);
+    const numLng = Number(lng);
+    const numHeading = heading !== undefined && heading !== null && heading !== '' ? Number(heading) : null;
+
+    if (!Number.isFinite(numLat) || !Number.isFinite(numLng) || numLat < -90 || numLat > 90 || numLng < -180 || numLng > 180) {
+      return res.status(400).json({ error: 'Valid GPS coordinates (lat, lng) are required.' });
+    }
+
+    const booking = await prisma.quickServiceBooking.findFirst({
+      where: { techTrackingToken: techToken }
+    });
+
+    if (!booking) {
+      return res.status(404).json({ error: 'Tracking session not found.', stopped: true });
+    }
+
+    if (!booking.liveTrackingEnabled) {
+      return res.status(403).json({ error: 'Live Tracking add-on is not active for this booking.', stopped: true });
+    }
+
+    if (booking.status !== 'ON_THE_WAY') {
+      return res.status(409).json({
+        error: `GPS sharing is paused because booking status is ${booking.status}.`,
+        stopped: true,
+        bookingStatus: booking.status
+      });
+    }
+
+    // Enforce 4-hour automatic privacy cap
+    if (booking.trackingStartedAt && Date.now() - new Date(booking.trackingStartedAt).getTime() > MAX_TRACKING_WINDOW_MS) {
+      await prisma.quickServiceBooking.update({
+        where: { id: booking.id },
+        data: {
+          trackingEndedAt: new Date(),
+          techLat: null,
+          techLng: null,
+          techHeading: null
+        }
+      });
+      return res.status(409).json({
+        error: 'Live GPS session automatically ended after 4 hours for privacy.',
+        stopped: true,
+        bookingStatus: booking.status
+      });
+    }
+
+    const now = new Date();
+    await prisma.quickServiceBooking.update({
+      where: { id: booking.id },
+      data: {
+        techLat: numLat,
+        techLng: numLng,
+        techHeading: Number.isFinite(numHeading) ? numHeading : null,
+        lastLocationAt: now
+      }
+    });
+
+    const { distanceKm, etaMinutes } = computeDistanceAndEta(numLat, numLng, booking.customerLat, booking.customerLng);
+
+    return res.json({
+      status: 'success',
+      lastLocationAt: now.toISOString(),
+      distanceKm,
+      etaMinutes
+    });
+  } catch (error) {
+    console.error('Ping tech location error:', error);
+    return res.status(500).json({ error: 'Failed to update technician GPS location.' });
+  }
+};
+
+// 11. TECHNICIAN MOBILE BROADCASTER: Update Job Status (Start Trip -> Arrived -> Completed)
+exports.updateTechBookingStatus = async (req, res) => {
+  try {
+    const techToken = String(req.params.techToken || '').trim();
+    const { status, technicianName, technicianPhone } = req.body;
+
+    const ALLOWED_TECH_STATUSES = ['ACCEPTED', 'ON_THE_WAY', 'ARRIVED', 'IN_PROGRESS', 'COMPLETED'];
+    if (!status || !ALLOWED_TECH_STATUSES.includes(status)) {
+      return res.status(400).json({ error: 'Invalid technician status transition.' });
+    }
+
+    const booking = await prisma.quickServiceBooking.findFirst({
+      where: { techTrackingToken: techToken }
+    });
+
+    if (!booking) {
+      return res.status(404).json({ error: 'Tracking link expired or invalid.' });
+    }
+
+    if (['COMPLETED', 'CANCELLED'].includes(booking.status)) {
+      return res.status(400).json({ error: `Booking is already ${booking.status}.` });
+    }
+
+    const data = { status };
+    if (technicianName !== undefined && String(technicianName).trim()) {
+      data.technicianName = String(technicianName).trim();
+    }
+    if (technicianPhone !== undefined && String(technicianPhone).trim()) {
+      data.technicianPhone = String(technicianPhone).trim();
+    }
+
+    if (status === 'ON_THE_WAY') {
+      data.trackingStartedAt = booking.trackingStartedAt || new Date();
+      data.trackingEndedAt = null;
+    } else if (['ARRIVED', 'COMPLETED'].includes(status)) {
+      data.trackingEndedAt = new Date();
+      data.techLat = null;
+      data.techLng = null;
+      data.techHeading = null;
+    }
+
+    const updated = await prisma.quickServiceBooking.update({
+      where: { id: booking.id },
+      data
+    });
+
+    return res.json({
+      status: 'success',
+      booking: {
+        id: updated.id,
+        bookingCode: updated.bookingCode,
+        status: updated.status,
+        technicianName: updated.technicianName,
+        technicianPhone: updated.technicianPhone,
+        liveTrackingEnabled: Boolean(updated.liveTrackingEnabled),
+        liveMapActive: isTrackingSessionActive(updated),
+        trackingStartedAt: updated.trackingStartedAt,
+        trackingEndedAt: updated.trackingEndedAt
+      }
+    });
+  } catch (error) {
+    console.error('Update tech booking status error:', error);
+    return res.status(500).json({ error: 'Failed to update job status.' });
   }
 };
