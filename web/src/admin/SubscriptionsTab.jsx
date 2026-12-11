@@ -68,6 +68,26 @@ export default function SubscriptionsTab({ subscriptions = [], theme = 'dark' })
       features: ['Smart Modular Website Builder', 'Lead Management & Telemetry CRM', 'Direct WhatsApp & Call Click Tracking', 'Priority Directory Ranking', 'Multi-Location Support'],
       isActive: true,
       discountPercentage: 15
+    },
+    {
+      planKey: 'LIVE_TRACKING_MONTHLY',
+      title: 'Quick Services Live Tracking Add-on (Monthly)',
+      description: 'Real-time technician GPS tracking for customers + "Live Tracking Available" badge & filter priority in search results',
+      priceInr: 299,
+      interval: 'MONTHLY',
+      features: ['"Live Tracking Available" Green Badge on Listings', 'Featured in Customer Live Tracking Filter Tab', 'Zero-App Technician GPS Broadcaster Link', 'Live Customer Map, ETA & Status Stepper', 'Automatic Privacy Cutoff Upon Job Arrival'],
+      isActive: true,
+      discountPercentage: 0
+    },
+    {
+      planKey: 'LIVE_TRACKING_ANNUAL',
+      title: 'Quick Services Live Tracking Add-on (Annual)',
+      description: 'Full-year real-time technician GPS tracking add-on with priority visibility in Quick Services searches',
+      priceInr: 2499,
+      interval: 'ANNUAL',
+      features: ['Everything in Monthly Live Tracking Add-on', 'Priority Boost in Quick Services Search Results', 'Unlimited Live Tracked Doorstep Bookings', 'Save 30% vs Monthly Billing'],
+      isActive: true,
+      discountPercentage: 30
     }
   ];
 
@@ -80,7 +100,9 @@ export default function SubscriptionsTab({ subscriptions = [], theme = 'dark' })
     try {
       const res = await axios.get('/api/admin/subscription-plans');
       if (res.data?.plans && res.data.plans.length > 0) {
-        setPlans(res.data.plans);
+        const existingKeys = new Set(res.data.plans.map((p) => p.planKey));
+        const missingDefaults = defaultPlans.filter((dp) => !existingKeys.has(dp.planKey));
+        setPlans([...res.data.plans, ...missingDefaults]);
       } else {
         setPlans(defaultPlans);
       }

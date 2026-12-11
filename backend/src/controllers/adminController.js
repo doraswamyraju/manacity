@@ -162,6 +162,11 @@ exports.getBusinesses = async (req, res) => {
       const hasPendingClaim = pendingClaims.some(
         c => (c.businessGroupId && c.businessGroupId === b.id) || (c.googlePlaceId && b.googlePlaceId && c.googlePlaceId === b.googlePlaceId)
       );
+      const activeSub = b.subscriptions?.[0];
+      const liveTrackingActive = Boolean(
+        activeSub?.hasLiveTracking &&
+        (!activeSub.liveTrackingExpiresAt || new Date(activeSub.liveTrackingExpiresAt) > new Date())
+      );
       return {
         ...b,
         status: b.status || 'LIVE',
@@ -171,8 +176,13 @@ exports.getBusinesses = async (req, res) => {
         sourceType: b.sourceType || (b.googlePlaceId ? 'GOOGLE_PLACES' : 'ORGANIC'),
         isPopular: Boolean(b.isPopular),
         heldLeadsCount: heldCounts[b.id] || 0,
-        hasAdvancedBuilder: Boolean(b.subscriptions?.[0]?.hasAdvancedBuilder),
-        builderPlan: b.subscriptions?.[0]?.advancedBuilderPlan || null
+        hasAdvancedBuilder: Boolean(activeSub?.hasAdvancedBuilder),
+        builderPlan: activeSub?.advancedBuilderPlan || null,
+        hasLiveTracking: liveTrackingActive,
+        liveTrackingPlan: activeSub?.liveTrackingPlan || null,
+        liveTrackingExpiresAt: activeSub?.liveTrackingExpiresAt || null,
+        avgResponseMinutes: b.avgResponseMinutes || 15,
+        isAvailableToday: b.isAvailableToday !== false
       };
     });
 
@@ -198,6 +208,69 @@ exports.toggleBusinessPopular = async (req, res) => {
   } catch (error) {
     console.error('Toggle business popular error:', error);
     res.status(500).json({ error: 'Failed to update popular status.' });
+  }
+};
+
+// 4a-live. Toggle or Grant Live Tracking Add-On for a Business (Quick Services)
+exports.toggleBusinessLiveTrackingAccess = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { hasLiveTracking, plan } = req.body;
+
+    const businessGroup = await prisma.businessGroup.findUnique({ where: { id } });
+    if (!businessGroup) {
+      return res.status(404).json({ error: 'Business profile not found.' });
+    }
+
+    const planInterval = plan || 'ANNUAL';
+    let expiry = null;
+    if (hasLiveTracking) {
+      if (planInterval === 'MONTHLY') {
+        expiry = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
+      } else if (planInterval === 'ANNUAL') {
+        expiry = new Date(Date.now() + 365 * 24 * 60 * 60 * 1000);
+      } else {
+        expiry = null; // LIFETIME
+      }
+    }
+
+    const existingSub = await prisma.subscription.findFirst({
+      where: { businessGroupId: id },
+      orderBy: { createdAt: 'desc' }
+    });
+
+    let updatedSub;
+    if (existingSub) {
+      updatedSub = await prisma.subscription.update({
+        where: { id: existingSub.id },
+        data: {
+          hasLiveTracking: Boolean(hasLiveTracking),
+          liveTrackingPlan: hasLiveTracking ? planInterval : null,
+          liveTrackingExpiresAt: hasLiveTracking ? expiry : null,
+          status: 'ACTIVE'
+        }
+      });
+    } else {
+      updatedSub = await prisma.subscription.create({
+        data: {
+          businessGroupId: id,
+          tier: 'STARTER',
+          status: 'ACTIVE',
+          hasLiveTracking: Boolean(hasLiveTracking),
+          liveTrackingPlan: hasLiveTracking ? planInterval : null,
+          liveTrackingExpiresAt: hasLiveTracking ? expiry : null
+        }
+      });
+    }
+
+    res.json({
+      status: 'success',
+      message: `Live Tracking add-on ${hasLiveTracking ? 'enabled' : 'disabled'} for "${businessGroup.name}".`,
+      subscription: updatedSub
+    });
+  } catch (error) {
+    console.error('Toggle live tracking access error:', error);
+    res.status(500).json({ error: 'Failed to update Live Tracking add-on access.' });
   }
 };
 

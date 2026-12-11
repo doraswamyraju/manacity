@@ -39,7 +39,8 @@ import {
   Tag,
   Compass,
   Briefcase,
-  Zap
+  Zap,
+  Navigation
 } from 'lucide-react';
 
 export default function Home({
@@ -397,6 +398,7 @@ export default function Home({
     routeCity && routeCity.toLowerCase() === 'tirupati' ? routeCity.toLowerCase() : 'tirupati'
   );
   const [selectedCategory, setSelectedCategory] = useState(() => resolveCategoryFromSlug(routeCategory));
+  const [liveTrackingOnly, setLiveTrackingOnly] = useState(false);
   const [listings, setListings] = useState([]);
   const [popularBusinesses, setPopularBusinesses] = useState([]);
   const [loading, setLoading] = useState(false);
@@ -1326,8 +1328,29 @@ export default function Home({
             </p>
           </div>
 
-          {/* Category Filter Pills */}
-          <div style={{ display: 'flex', gap: '0.5rem', overflowX: 'auto', paddingBottom: '0.35rem', WebkitOverflowScrolling: 'touch' }}>
+          {/* Category & Live Tracking Filter Pills */}
+          <div style={{ display: 'flex', gap: '0.5rem', overflowX: 'auto', paddingBottom: '0.35rem', WebkitOverflowScrolling: 'touch', alignItems: 'center' }}>
+            <button
+              type="button"
+              onClick={() => setLiveTrackingOnly((prev) => !prev)}
+              style={{
+                backgroundColor: liveTrackingOnly ? '#d1fae5' : '#ffffff',
+                color: liveTrackingOnly ? '#065f46' : '#0f172a',
+                border: liveTrackingOnly ? '1.5px solid #059669' : '1px solid #cbd5e1',
+                borderRadius: '24px',
+                padding: '0.46rem 1rem',
+                fontSize: '0.82rem',
+                fontWeight: 800,
+                cursor: 'pointer',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '0.38rem',
+                whiteSpace: 'nowrap'
+              }}
+            >
+              <span style={{ width: '7px', height: '7px', borderRadius: '50%', backgroundColor: '#10b981', display: 'inline-block' }} />
+              <Navigation size={13} color="#059669" /> Live Tracking
+            </button>
             {trendingTabs.map((tab) => (
               <button
                 key={tab}
@@ -1361,7 +1384,7 @@ export default function Home({
             <div style={{ display: 'inline-block', width: '36px', height: '36px', border: '3px solid #cbd5e1', borderTopColor: '#2563eb', borderRadius: '50%', animation: 'spin 0.8s linear infinite', marginBottom: '0.85rem' }} />
             <div style={{ fontSize: '0.95rem', fontWeight: 600 }}>Loading verified Tirupati businesses from database...</div>
           </div>
-        ) : listings.length === 0 ? (
+        ) : (liveTrackingOnly ? listings.filter((l) => l.hasLiveTracking) : listings).length === 0 ? (
           <div style={{
             backgroundColor: '#f8fafc',
             border: '2px dashed #cbd5e1',
@@ -1375,14 +1398,20 @@ export default function Home({
               <Building2 size={32} />
             </div>
             <h3 style={{ fontSize: '1.25rem', fontWeight: 800, color: '#0f172a', margin: '0 0 0.5rem' }}>
-              No Verified Businesses Listed Yet in This Category
+              {liveTrackingOnly ? 'No Live-Tracking Businesses in This Filter Yet' : 'No Verified Businesses Listed Yet in This Category'}
             </h3>
             <p style={{ fontSize: '0.9rem', color: '#64748b', lineHeight: 1.5, margin: '0 0 1.5rem' }}>
-              All listings on ManaCity are 100% verified and loaded directly from our live database. Be the first business owner to get featured in Tirupati!
+              {liveTrackingOnly
+                ? 'Clear the Live Tracking filter to view all verified businesses in Tirupati.'
+                : 'All listings on ManaCity are 100% verified and loaded directly from our live database. Be the first business owner to get featured in Tirupati!'}
             </p>
             <button
               type="button"
-              onClick={() => onNavigateToRegister ? onNavigateToRegister() : window.location.href = '/register'}
+              onClick={() =>
+                liveTrackingOnly
+                  ? setLiveTrackingOnly(false)
+                  : (onNavigateToRegister ? onNavigateToRegister() : (window.location.href = '/register'))
+              }
               style={{
                 backgroundColor: '#2563eb',
                 color: '#ffffff',
@@ -1397,7 +1426,7 @@ export default function Home({
                 gap: '0.5rem'
               }}
             >
-              List Your Business in Tirupati For Free
+              {liveTrackingOnly ? 'Show All Businesses' : 'List Your Business in Tirupati For Free'}
               <ArrowRight size={16} />
             </button>
           </div>
@@ -1407,7 +1436,7 @@ export default function Home({
             gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))',
             gap: '1.75rem'
           }}>
-            {listings.map((item) => {
+            {(liveTrackingOnly ? listings.filter((l) => l.hasLiveTracking) : listings).map((item) => {
               const bgImage = item.coverImage || item.coverImageUrl || item.photos?.[0] || 'https://images.unsplash.com/photo-1497366216548-37526070297c?w=600&auto=format&fit=crop&q=80';
               const logoSrc = item.logoUrl || null;
               const profileUrl = `/site/${item.slug || item.id}`;
@@ -1488,23 +1517,52 @@ export default function Home({
                         }}
                       />
                       
-                      {/* Verified / Unclaimed Badge */}
+                      {/* Verified / Unclaimed Badge + Live Tracking Add-on Badge */}
                       <div style={{
                         position: 'absolute',
                         top: '0.75rem',
                         left: '0.75rem',
-                        backgroundColor: item.isAllotted === false ? '#d97706' : '#16a34a',
-                        color: '#ffffff',
-                        fontSize: '0.72rem',
-                        fontWeight: 800,
-                        padding: '0.25rem 0.65rem',
-                        borderRadius: '12px',
+                        zIndex: 2,
                         display: 'flex',
                         alignItems: 'center',
-                        gap: '0.3rem',
-                        boxShadow: '0 2px 6px rgba(0,0,0,0.15)'
+                        gap: '0.35rem',
+                        flexWrap: 'wrap'
                       }}>
-                        <ShieldCheck size={12} /> {item.isAllotted === false ? 'Unclaimed' : 'Verified'}
+                        <div style={{
+                          backgroundColor: item.isAllotted === false ? '#d97706' : '#16a34a',
+                          color: '#ffffff',
+                          fontSize: '0.72rem',
+                          fontWeight: 800,
+                          padding: '0.25rem 0.65rem',
+                          borderRadius: '12px',
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '0.3rem',
+                          boxShadow: '0 2px 6px rgba(0,0,0,0.15)'
+                        }}>
+                          <ShieldCheck size={12} /> {item.isAllotted === false ? 'Unclaimed' : 'Verified'}
+                        </div>
+                        {item.hasLiveTracking && (
+                          <div
+                            title="Track technician live on map from dispatch to your doorstep"
+                            style={{
+                              backgroundColor: 'rgba(6, 78, 59, 0.92)',
+                              border: '1px solid #34d399',
+                              color: '#ecfdf5',
+                              fontSize: '0.68rem',
+                              fontWeight: 800,
+                              padding: '0.22rem 0.58rem',
+                              borderRadius: '12px',
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: '0.28rem',
+                              boxShadow: '0 2px 6px rgba(0,0,0,0.2)'
+                            }}
+                          >
+                            <span style={{ width: '6px', height: '6px', borderRadius: '50%', backgroundColor: '#34d399', display: 'inline-block' }} />
+                            Live Tracking
+                          </div>
+                        )}
                       </div>
 
                       {/* Favorite Button */}

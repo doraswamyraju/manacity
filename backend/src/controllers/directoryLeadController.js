@@ -1,6 +1,14 @@
 const { PrismaClient } = require('@prisma/client');
 const prisma = new PrismaClient();
 
+const hasActiveLiveTracking = (bg) => {
+  if (!bg || bg.isAllotted === false) return false;
+  const sub = Array.isArray(bg.subscriptions) ? bg.subscriptions[0] : null;
+  if (!sub || !sub.hasLiveTracking) return false;
+  if (sub.liveTrackingExpiresAt && new Date(sub.liveTrackingExpiresAt) <= new Date()) return false;
+  return true;
+};
+
 // Get Directory Listing by City and Business Slug
 exports.getDirectoryListing = async (req, res) => {
   try {
@@ -47,14 +55,18 @@ exports.searchDirectoryListings = async (req, res) => {
     const { query, category } = req.query;
     const cityStr = (city || 'tirupati').toLowerCase();
 
-    // Query all active BusinessGroups with directoryListing, locations, and services
+    // Query all active BusinessGroups with directoryListing, locations, subscriptions, and services
     const businessGroups = await prisma.businessGroup.findMany({
       where: { status: { not: 'DISABLED' } },
       include: {
         directoryListing: true,
         locations: true,
         services: true,
-        products: true
+        products: true,
+        subscriptions: {
+          where: { status: 'ACTIVE' },
+          orderBy: { createdAt: 'desc' }
+        }
       },
       orderBy: { createdAt: 'desc' }
     });
@@ -142,6 +154,9 @@ exports.searchDirectoryListings = async (req, res) => {
         isAllotted,
         claimStatus,
         isPopular: Boolean(bg.isPopular),
+        hasLiveTracking: hasActiveLiveTracking(bg),
+        avgResponseMinutes: bg.avgResponseMinutes || 15,
+        isAvailableToday: bg.isAvailableToday !== false,
         googlePlaceId: bg.googlePlaceId || null,
         isOpenNow: true,
         googleMapsLink: bg.googleMapsLink || loc?.googleMapsLink || (bg.googlePlaceId ? ('https://www.google.com/maps/place/?q=place_id:' + bg.googlePlaceId) : null),
@@ -533,7 +548,11 @@ exports.getServiceDetails = async (req, res) => {
           businessGroup: {
             include: {
               directoryListing: true,
-              locations: true
+              locations: true,
+              subscriptions: {
+                where: { status: 'ACTIVE' },
+                orderBy: { createdAt: 'desc' }
+              }
             }
           }
         }
@@ -545,42 +564,56 @@ exports.getServiceDetails = async (req, res) => {
           businessGroup: {
             include: {
               directoryListing: true,
-              locations: true
+              locations: true,
+              subscriptions: {
+                where: { status: 'ACTIVE' },
+                orderBy: { createdAt: 'desc' }
+              }
             }
           }
         }
       });
     }
 
-    const rawVendors = [...services.map(s => ({ bg: s.businessGroup, itemPrice: s.price })), ...products.map(p => ({ bg: p.businessGroup, itemPrice: p.price }))].filter(v => v.bg);
+    const rawVendors = [
+      ...services.map(s => ({ bg: s.businessGroup, itemPrice: s.price, pricingMode: s.pricingMode || 'PRICE' })),
+      ...products.map(p => ({ bg: p.businessGroup, itemPrice: p.price, pricingMode: p.pricingMode || 'PRICE' }))
+    ].filter(v => v.bg);
     const vendors = [];
     const seenBg = new Set();
     const seenName = new Set();
 
     const isTestAccount = (bName) => (bName || '').toLowerCase().includes('test') || (bName || '').toLowerCase().includes('manacity test');
 
-    rawVendors.forEach(({ bg, itemPrice }) => {
+    rawVendors.forEach(({ bg, itemPrice, pricingMode }) => {
       const bgCity = (bg.city || 'tirupati').toLowerCase();
       const normName = (bg.name || '').toLowerCase().replace(/[^a-z0-9]+/g, '');
       if (!seenBg.has(bg.id) && !seenName.has(normName) && bg.status !== 'DISABLED' && bgCity === cityStr && !isTestAccount(bg.name)) {
         seenBg.add(bg.id);
         seenName.add(normName);
         const listing = bg.directoryListing;
+        const isAllotted = bg.isAllotted !== false;
         vendors.push({
           id: bg.id,
           name: bg.name,
+          category: bg.category || listing?.category || masterItem.category || 'Services',
           slug: listing ? listing.slug : bg.subdomain,
-          subdomain: bg.subdomain,
+          subdomain: bg.subdomain || null,
           city: bg.city || cityStr,
-          phone: bg.mobileNumber || bg.whatsAppNumber || '9876543210',
-          whatsApp: bg.whatsAppNumber || bg.mobileNumber || '9876543210',
+          phone: isAllotted ? (bg.mobileNumber || bg.whatsAppNumber || '9876543210') : null,
+          whatsApp: isAllotted ? (bg.whatsAppNumber || bg.mobileNumber || '9876543210') : null,
           rating: bg.googleRating || bg.rating || 4.9,
           reviewCount: bg.googleReviewCount || bg.reviewCount || 63,
           logoUrl: bg.logoUrl,
           coverImageUrl: bg.coverImageUrl,
           address: bg.address || `${cityStr.charAt(0).toUpperCase() + cityStr.slice(1)}, Andhra Pradesh`,
+          pricingMode: pricingMode || masterItem.pricingMode || 'PRICE',
           price: itemPrice || masterItem.defaultPrice,
-          isVerifiedManaCity: true
+          isAllotted,
+          isVerifiedManaCity: isAllotted,
+          hasLiveTracking: hasActiveLiveTracking(bg),
+          avgResponseMinutes: bg.avgResponseMinutes || 15,
+          isAvailableToday: bg.isAvailableToday !== false
         });
       }
     });
@@ -589,7 +622,14 @@ exports.getServiceDetails = async (req, res) => {
     if (vendors.length === 0) {
       const allBgs = await prisma.businessGroup.findMany({
         where: { status: { not: 'DISABLED' } },
-        include: { directoryListing: true, locations: true }
+        include: {
+          directoryListing: true,
+          locations: true,
+          subscriptions: {
+            where: { status: 'ACTIVE' },
+            orderBy: { createdAt: 'desc' }
+          }
+        }
       });
       const cityBgs = allBgs.filter(bg => (bg.city || 'tirupati').toLowerCase() === cityStr && !isTestAccount(bg.name));
       cityBgs.forEach(bg => {
@@ -598,21 +638,28 @@ exports.getServiceDetails = async (req, res) => {
           seenBg.add(bg.id);
           seenName.add(normName);
           const listing = bg.directoryListing;
+          const isAllotted = bg.isAllotted !== false;
           vendors.push({
             id: bg.id,
             name: bg.name,
+            category: bg.category || listing?.category || masterItem.category || 'Services',
             slug: listing ? listing.slug : bg.subdomain,
-            subdomain: bg.subdomain,
+            subdomain: bg.subdomain || null,
             city: bg.city || cityStr,
-            phone: bg.mobileNumber || bg.whatsAppNumber || '9876543210',
-            whatsApp: bg.whatsAppNumber || bg.mobileNumber || '9876543210',
+            phone: isAllotted ? (bg.mobileNumber || bg.whatsAppNumber || '9876543210') : null,
+            whatsApp: isAllotted ? (bg.whatsAppNumber || bg.mobileNumber || '9876543210') : null,
             rating: bg.googleRating || bg.rating || 4.9,
             reviewCount: bg.googleReviewCount || bg.reviewCount || 63,
             logoUrl: bg.logoUrl,
             coverImageUrl: bg.coverImageUrl,
             address: bg.address || `${cityStr.charAt(0).toUpperCase() + cityStr.slice(1)}, Andhra Pradesh`,
+            pricingMode: masterItem.pricingMode || 'PRICE',
             price: masterItem.defaultPrice || 4999,
-            isVerifiedManaCity: true
+            isAllotted,
+            isVerifiedManaCity: isAllotted,
+            hasLiveTracking: hasActiveLiveTracking(bg),
+            avgResponseMinutes: bg.avgResponseMinutes || 15,
+            isAvailableToday: bg.isAvailableToday !== false
           });
         }
       });

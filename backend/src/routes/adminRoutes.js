@@ -45,6 +45,7 @@ router.patch('/businesses/:id/reassign', adminController.reassignBusinessOwner);
 router.patch('/businesses/:id/status', adminController.updateBusinessStatus);
 router.patch('/businesses/:id/popular', adminController.toggleBusinessPopular);
 router.patch('/businesses/:id/builder-access', adminController.toggleBusinessBuilderAccess);
+router.patch('/businesses/:id/live-tracking-access', adminController.toggleBusinessLiveTrackingAccess);
 router.delete('/businesses/:id', adminController.deleteBusiness);
 
 // Super Admin Category Management (DB-backed + SEO + Hero Carousels)

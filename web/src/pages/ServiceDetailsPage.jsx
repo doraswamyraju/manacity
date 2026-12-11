@@ -33,7 +33,8 @@ import {
   Sparkles,
   Scissors,
   Car,
-  Megaphone
+  Megaphone,
+  Navigation
 } from 'lucide-react';
 
 export default function ServiceDetailsPage({ user }) {
@@ -49,6 +50,7 @@ export default function ServiceDetailsPage({ user }) {
   const [minRating, setMinRating] = useState(0);
   const [verifiedOnly, setVerifiedOnly] = useState(false);
   const [fastResponseOnly, setFastResponseOnly] = useState(false);
+  const [liveTrackingOnly, setLiveTrackingOnly] = useState(false);
   const [sortBy, setSortBy] = useState('RATING');
   const [selectedCategoryFilter, setSelectedCategoryFilter] = useState('ALL');
 
@@ -139,12 +141,20 @@ export default function ServiceDetailsPage({ user }) {
       list = list.filter(v => v.isVerifiedManaCity || v.rating >= 4.5);
     }
 
+    if (liveTrackingOnly) {
+      list = list.filter(v => Boolean(v.hasLiveTracking));
+    }
+
     if (selectedCategoryFilter !== 'ALL') {
       list = list.filter(v => (v.category || '').toLowerCase() === selectedCategoryFilter.toLowerCase());
     }
 
     if (sortBy === 'RATING') {
-      list.sort((a, b) => (b.rating || 0) - (a.rating || 0));
+      list.sort((a, b) => {
+        const trackDiff = Number(Boolean(b.hasLiveTracking)) - Number(Boolean(a.hasLiveTracking));
+        if (trackDiff !== 0) return trackDiff;
+        return (b.rating || 0) - (a.rating || 0);
+      });
     } else if (sortBy === 'REVIEWS') {
       list.sort((a, b) => (b.reviewCount || 0) - (a.reviewCount || 0));
     } else if (sortBy === 'NAME') {
@@ -152,7 +162,7 @@ export default function ServiceDetailsPage({ user }) {
     }
 
     return list;
-  }, [data?.vendors, vendorSearch, minRating, verifiedOnly, fastResponseOnly, selectedCategoryFilter, sortBy]);
+  }, [data?.vendors, vendorSearch, minRating, verifiedOnly, fastResponseOnly, liveTrackingOnly, selectedCategoryFilter, sortBy]);
 
   const handlePhoneCallLead = async (vendor) => {
     try {
@@ -265,6 +275,7 @@ export default function ServiceDetailsPage({ user }) {
     setMinRating(0);
     setVerifiedOnly(false);
     setFastResponseOnly(false);
+    setLiveTrackingOnly(false);
     setSelectedCategoryFilter('ALL');
     setSortBy('RATING');
   };
@@ -488,6 +499,34 @@ export default function ServiceDetailsPage({ user }) {
             >
               <Clock size={15} color="#2563eb" /> Fast Response
             </button>
+
+            <button
+              type="button"
+              onClick={() => setLiveTrackingOnly(!liveTrackingOnly)}
+              style={{
+                backgroundColor: liveTrackingOnly ? '#d1fae5' : '#ffffff',
+                border: liveTrackingOnly ? '1.5px solid #059669' : '1px solid #cbd5e1',
+                color: liveTrackingOnly ? '#065f46' : '#0f172a',
+                borderRadius: '10px',
+                padding: '0.45rem 0.85rem',
+                fontSize: '0.83rem',
+                fontWeight: 800,
+                cursor: 'pointer',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '0.4rem'
+              }}
+            >
+              <span style={{
+                width: '8px',
+                height: '8px',
+                borderRadius: '50%',
+                backgroundColor: '#10b981',
+                display: 'inline-block',
+                boxShadow: '0 0 0 3px rgba(16, 185, 129, 0.22)'
+              }} />
+              <Navigation size={14} color="#059669" /> Live Tracking Available
+            </button>
           </div>
         </div>
 
@@ -495,7 +534,7 @@ export default function ServiceDetailsPage({ user }) {
           <div>
             Showing <strong>1 – {filteredVendors.length}</strong> of <strong>{vendors.length}</strong> results in <strong>{cityNameCap}</strong>
           </div>
-          {(vendorSearch || minRating > 0 || verifiedOnly || fastResponseOnly || selectedCategoryFilter !== 'ALL') && (
+          {(vendorSearch || minRating > 0 || verifiedOnly || fastResponseOnly || liveTrackingOnly || selectedCategoryFilter !== 'ALL') && (
             <button
               type="button"
               onClick={clearAllFilters}
@@ -667,8 +706,31 @@ export default function ServiceDetailsPage({ user }) {
                         <span style={{ color: '#475569', fontWeight: 600, flexShrink: 0 }}>8+ Years in Business</span>
                         <span style={{ color: '#cbd5e1', flexShrink: 0 }}>•</span>
                         <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.2rem', backgroundColor: '#eff6ff', color: '#2563eb', padding: '0.12rem 0.5rem', borderRadius: '6px', fontWeight: 700, flexShrink: 0 }}>
-                          <Clock size={11} color="#2563eb" /> 15-Min Response
+                          <Clock size={11} color="#2563eb" /> {vendor.avgResponseMinutes || 15}-Min Response
                         </span>
+                        {vendor.hasLiveTracking && (
+                          <>
+                            <span style={{ color: '#cbd5e1', flexShrink: 0 }}>•</span>
+                            <span
+                              title="Track technician live on map from dispatch to your doorstep"
+                              style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '0.3rem',
+                                backgroundColor: '#ecfdf5',
+                                border: '1px solid #6ee7b7',
+                                color: '#047857',
+                                padding: '0.12rem 0.55rem',
+                                borderRadius: '6px',
+                                fontWeight: 800,
+                                flexShrink: 0
+                              }}
+                            >
+                              <span style={{ width: '7px', height: '7px', borderRadius: '50%', backgroundColor: '#10b981', display: 'inline-block' }} />
+                              Live Tracking Available
+                            </span>
+                          </>
+                        )}
                       </div>
 
                       {/* Single-Line Tag Chips WITH "+More Services ❯" Indication Pill */}

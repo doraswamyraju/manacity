@@ -229,6 +229,27 @@ function BusinessesTab({ businesses, setBusinesses, searchQuery, setSearchQuery,
     }
   };
 
+  const handleToggleLiveTracking = async (bus) => {
+    const nextTracking = !bus.hasLiveTracking;
+    try {
+      await axios.patch(`/api/admin/businesses/${bus.id}/live-tracking-access`, {
+        hasLiveTracking: nextTracking,
+        plan: nextTracking ? 'ANNUAL' : null
+      });
+      if (setBusinesses) {
+        setBusinesses((prev) =>
+          prev.map((b) =>
+            b.id === bus.id
+              ? { ...b, hasLiveTracking: nextTracking, liveTrackingPlan: nextTracking ? 'ANNUAL' : null }
+              : b
+          )
+        );
+      }
+    } catch (err) {
+      alert('Failed to update Live Tracking add-on: ' + (err.response?.data?.error || err.message));
+    }
+  };
+
   const handleTogglePopular = async (bus) => {
     const nextPopular = !bus.isPopular;
     try {
@@ -1583,6 +1604,7 @@ function BusinessesTab({ businesses, setBusinesses, searchQuery, setSearchQuery,
                   <th style={{ padding: '0.85rem 1rem' }}>Business & Category</th>
                   <th style={{ padding: '0.85rem 1rem' }}>Allotment / Client</th>
                   <th style={{ padding: '0.85rem 1rem' }}>Hero Popular</th>
+                  <th style={{ padding: '0.85rem 1rem' }}>Live Tracking</th>
                   <th style={{ padding: '0.85rem 1rem' }}>Builder Tier</th>
                   <th style={{ padding: '0.85rem 1rem' }}>Status</th>
                   <th style={{ padding: '0.85rem 1rem', textAlign: 'right' }}>Actions</th>
@@ -1661,6 +1683,31 @@ function BusinessesTab({ businesses, setBusinesses, searchQuery, setSearchQuery,
                         >
                           <Star size={12} fill={bus.isPopular ? '#fbbf24' : 'none'} />
                           {bus.isPopular ? 'Popular' : 'Pin'}
+                        </button>
+                      </td>
+
+                      <td style={{ padding: '0.85rem 1rem' }}>
+                        <button
+                          type="button"
+                          onClick={() => handleToggleLiveTracking(bus)}
+                          title={bus.hasLiveTracking ? 'Revoke Live Tracking Add-on' : 'Enable Live Tracking Add-on for Quick Services'}
+                          style={{
+                            padding: '0.25rem 0.6rem',
+                            borderRadius: '10px',
+                            border: bus.hasLiveTracking ? '1px solid rgba(16, 185, 129, 0.5)' : inputBorder,
+                            backgroundColor: bus.hasLiveTracking ? 'rgba(16, 185, 129, 0.16)' : 'transparent',
+                            color: bus.hasLiveTracking ? '#34d399' : textMuted,
+                            fontSize: '0.72rem',
+                            fontWeight: 800,
+                            cursor: 'pointer',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '0.28rem',
+                            whiteSpace: 'nowrap'
+                          }}
+                        >
+                          <MapPin size={12} />
+                          {bus.hasLiveTracking ? '● Live Active' : 'Enable Add-on'}
                         </button>
                       </td>
 
