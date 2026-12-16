@@ -50,80 +50,44 @@ export default function SubscriptionsTab({ subscriptions = [], theme = 'dark' })
 
   const defaultPlans = [
     {
-      planKey: 'BUSINESS_ONBOARDING_AUTOPAY',
-      title: 'ManaCity Business Listing & AutoPay',
-      description: 'One-time onboarding / profile claim fee charged today; monthly AutoPay starts on the same date next month.',
-      purpose: 'BUSINESS_ONBOARDING',
+      planKey: 'FREE',
+      title: 'Free Profile',
+      description: 'Basic business profile listing only. Excludes click-to-call, WhatsApp, live chat, and lead management.',
+      purpose: 'FREE_PROFILE',
+      billingMode: 'ONE_TIME',
+      onboardingFeeInr: 0,
+      priceInr: 0,
+      deferFirstChargeMonths: 0,
+      totalBillingCycles: 1,
+      interval: 'LIFETIME',
+      features: [
+        'Basic Business Profile Listing on ManaCity Directory',
+        'Public Profile Page (manacity.in/site/<slug>)',
+        'Business Name, Address, Photos & Services Display',
+        'No Click-to-Call, WhatsApp, Live Chat, or Lead Management'
+      ],
+      isActive: true,
+      discountPercentage: 0
+    },
+    {
+      planKey: 'PRO',
+      title: 'ManaCity Pro',
+      description: 'One-time ₹2,999 onboarding + ₹499/month AutoPay starting next month. Includes all features except GMB & Meta management for now.',
+      purpose: 'PRO_SUBSCRIPTION',
       billingMode: 'AUTOPAY_MONTHLY',
-      onboardingFeeInr: 999,
+      onboardingFeeInr: 2999,
       priceInr: 499,
       deferFirstChargeMonths: 1,
       totalBillingCycles: 60,
       interval: 'MONTHLY',
       features: [
-        'Verified Business Profile & manacity.in/site/<slug> Storefront',
-        'Direct Customer Calls, WhatsApp & Enquiries (0% Commission)',
-        '1st Month Included — Monthly AutoPay Starts Next Month Same Date',
-        'Lead Management CRM & Google Review QR Standee'
-      ],
-      isActive: true,
-      discountPercentage: 0
-    },
-    {
-      planKey: 'LIVE_TRACKING_MONTHLY',
-      title: 'Quick Services Live Tracking Add-on',
-      description: 'Real-time technician GPS tracking for doorstep customers + green "Live Tracking Available" badge & filter tab.',
-      purpose: 'LIVE_TRACKING_ADDON',
-      billingMode: 'AUTOPAY_MONTHLY',
-      onboardingFeeInr: 299,
-      priceInr: 299,
-      deferFirstChargeMonths: 1,
-      totalBillingCycles: 60,
-      interval: 'MONTHLY',
-      features: [
-        '"Live Tracking Available" Green Badge on Search Results',
-        'Featured in Customer Live Tracking Filter Tab',
-        'Zero-App Technician GPS Broadcaster Link',
-        'Live Customer Map, ETA & Automatic Privacy Cutoff'
-      ],
-      isActive: true,
-      discountPercentage: 0
-    },
-    {
-      planKey: 'PRO_PLATFORM_MONTHLY',
-      title: 'ManaCity Pro Growth Suite (AutoPay)',
-      description: 'All-in-one Pro plan with Smart Website Builder, Live Tracking Add-on, Priority Ranking & Meta Ads Hub.',
-      purpose: 'SUBSCRIPTION',
-      billingMode: 'AUTOPAY_MONTHLY',
-      onboardingFeeInr: 1499,
-      priceInr: 999,
-      deferFirstChargeMonths: 1,
-      totalBillingCycles: 60,
-      interval: 'MONTHLY',
-      features: [
-        'Everything in Business Listing Plan',
-        'Smart Modular Website Builder Included',
-        'Quick Services Live Tracking Add-on Included',
-        'Priority Search Placement & Multi-Location Support'
-      ],
-      isActive: true,
-      discountPercentage: 0
-    },
-    {
-      planKey: 'GBP_SETUP_AGENCY',
-      title: 'Rajugari Ventures GBP Setup & Review Launch',
-      description: 'One-time done-for-you Google Business Profile creation, verification & review setup by Rajugari Ventures.',
-      purpose: 'GBP_SETUP',
-      billingMode: 'ONE_TIME',
-      onboardingFeeInr: 2999,
-      priceInr: 2999,
-      deferFirstChargeMonths: 0,
-      totalBillingCycles: 1,
-      interval: 'LIFETIME',
-      features: [
-        'Complete Google Business Profile Creation & Optimization',
-        'Category, Keyword & Local Tirupati SEO Setup',
-        'Review Management & QR Standee Setup by Rajugari Ventures'
+        'Direct Click-to-Call & WhatsApp Contact Buttons',
+        'Live Customer Chat Widget (LetsTrack)',
+        'Complete Lead Management System (LMS) & Quote Enquiries',
+        'Smart Website Builder & Custom Pricing / Enquire Toggle',
+        'Quick Services Dispatch & Live GPS Tracking',
+        'Google Review QR Standee & Verified Business Badge',
+        'Excludes GMB & Meta Management for now'
       ],
       isActive: true,
       discountPercentage: 0
@@ -139,22 +103,14 @@ export default function SubscriptionsTab({ subscriptions = [], theme = 'dark' })
     setLoadingPlans(true);
     try {
       const res = await axios.get('/api/admin/subscription-plans');
-      if (res.data?.plans && res.data.plans.length > 0) {
-        const existingKeys = new Set(res.data.plans.map((p) => p.planKey));
-        const missingDefaults = defaultPlans.filter((dp) => !existingKeys.has(dp.planKey));
-        // Put core AutoPay plans first
-        const combined = [...res.data.plans, ...missingDefaults].map((p) => ({
-          billingMode: p.billingMode || (p.interval === 'MONTHLY' ? 'AUTOPAY_MONTHLY' : 'ONE_TIME'),
-          onboardingFeeInr: p.onboardingFeeInr ?? 0,
-          deferFirstChargeMonths: p.deferFirstChargeMonths ?? 1,
-          totalBillingCycles: p.totalBillingCycles ?? 60,
-          purpose: p.purpose || 'SUBSCRIPTION',
-          ...p
-        }));
-        setPlans(combined);
-      } else {
-        setPlans(defaultPlans);
-      }
+      const allowed = ['FREE', 'PRO'];
+      const fetched = (res.data?.plans || []).filter((p) => allowed.includes(p.planKey));
+      const merged = allowed.map((key) => {
+        const dbPlan = fetched.find((p) => p.planKey === key);
+        const defPlan = defaultPlans.find((p) => p.planKey === key);
+        return dbPlan ? { ...defPlan, ...dbPlan } : defPlan;
+      });
+      setPlans(merged);
     } catch (err) {
       console.warn('Using default plans:', err.message);
       setPlans(defaultPlans);
@@ -427,19 +383,20 @@ export default function SubscriptionsTab({ subscriptions = [], theme = 'dark' })
           </div>
         )}
 
-        {/* Plan Cards Grid */}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(310px, 1fr))', gap: '1.35rem' }}>
+        {/* Plan Cards Grid (Strictly 2 Packages: Free & Pro) */}
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: '1.35rem' }}>
           {plans.map((plan) => {
             const isSaving = savingPlanKey === plan.planKey;
-            const isAutoPay = plan.billingMode !== 'ONE_TIME';
-            const isPrimaryOnboarding = plan.planKey === 'BUSINESS_ONBOARDING_AUTOPAY';
+            const isFreePlan = plan.planKey === 'FREE';
+            const isAutoPay = !isFreePlan && plan.billingMode !== 'ONE_TIME';
+            const isProPlanCard = plan.planKey === 'PRO';
 
             return (
               <div
                 key={plan.planKey}
                 style={{
                   backgroundColor: isDark ? '#0f172a' : '#f8fafc',
-                  border: isPrimaryOnboarding ? '2px solid #10b981' : cardBorder,
+                  border: isProPlanCard ? '2px solid #10b981' : cardBorder,
                   borderRadius: '14px',
                   padding: '1.35rem',
                   display: 'flex',
@@ -457,11 +414,11 @@ export default function SubscriptionsTab({ subscriptions = [], theme = 'dark' })
                         fontWeight: 900,
                         padding: '0.18rem 0.55rem',
                         borderRadius: '7px',
-                        backgroundColor: isAutoPay ? 'rgba(16,185,129,0.16)' : 'rgba(99,102,241,0.16)',
-                        color: isAutoPay ? '#34d399' : '#818cf8'
+                        backgroundColor: isFreePlan ? 'rgba(148,163,184,0.18)' : 'rgba(16,185,129,0.16)',
+                        color: isFreePlan ? textMuted : '#34d399'
                       }}
                     >
-                      {isAutoPay ? '⚡ RAZORPAY AUTOPAY MANDATE' : 'ONE-TIME PAYMENT'}
+                      {isFreePlan ? 'FREE PACKAGE • PROFILE ONLY' : '⚡ PRO PACKAGE • RAZORPAY AUTOPAY'}
                     </span>
 
                     {isAutoPay && (
@@ -478,7 +435,7 @@ export default function SubscriptionsTab({ subscriptions = [], theme = 'dark' })
                     onChange={(e) => handlePriceChange(plan.planKey, 'title', e.target.value)}
                     style={{
                       width: '100%',
-                      fontSize: '1.02rem',
+                      fontSize: '1.05rem',
                       fontWeight: 800,
                       color: textMain,
                       backgroundColor: 'transparent',
@@ -507,124 +464,110 @@ export default function SubscriptionsTab({ subscriptions = [], theme = 'dark' })
                     }}
                   />
 
-                  {/* Dual Fee Controls: Day-1 Onboarding Fee + Monthly AutoPay Charge */}
-                  <div style={{ display: 'grid', gridTemplateColumns: isAutoPay ? '1fr 1fr' : '1fr', gap: '0.6rem', marginTop: '0.75rem' }}>
-                    <div style={{ backgroundColor: cardBg, border: cardBorder, padding: '0.6rem 0.75rem', borderRadius: '10px' }}>
-                      <label style={{ fontSize: '0.67rem', fontWeight: 800, color: '#fbbf24', textTransform: 'uppercase', display: 'block' }}>
-                        {isAutoPay ? 'Day-1 Onboarding Fee' : 'One-Time Charge'}
-                      </label>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.25rem', marginTop: '0.2rem' }}>
-                        <span style={{ fontWeight: 900, color: '#fbbf24' }}>₹</span>
-                        <input
-                          type="number"
-                          min="0"
-                          value={plan.onboardingFeeInr ?? 0}
-                          onChange={(e) => handlePriceChange(plan.planKey, 'onboardingFeeInr', e.target.value)}
-                          style={{
-                            width: '100%',
-                            fontSize: '1.15rem',
-                            fontWeight: 900,
-                            color: textMain,
-                            backgroundColor: 'transparent',
-                            border: 'none',
-                            outline: 'none'
-                          }}
-                        />
+                  {/* Pricing Controls */}
+                  {isFreePlan ? (
+                    <div style={{ marginTop: '0.75rem', padding: '0.75rem 0.9rem', borderRadius: '10px', backgroundColor: cardBg, border: cardBorder }}>
+                      <div style={{ fontSize: '1.25rem', fontWeight: 900, color: textMain }}>₹0 Forever</div>
+                      <div style={{ fontSize: '0.75rem', color: textMuted, marginTop: '0.2rem' }}>
+                        Profile listing only — Click-to-Call, WhatsApp, Live Chat &amp; Lead Management stay disabled until upgraded to Pro.
                       </div>
                     </div>
+                  ) : (
+                    <>
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.6rem', marginTop: '0.75rem' }}>
+                        <div style={{ backgroundColor: cardBg, border: cardBorder, padding: '0.6rem 0.75rem', borderRadius: '10px' }}>
+                          <label style={{ fontSize: '0.67rem', fontWeight: 800, color: '#fbbf24', textTransform: 'uppercase', display: 'block' }}>
+                            One-Time Onboarding Fee
+                          </label>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '0.25rem', marginTop: '0.2rem' }}>
+                            <span style={{ fontWeight: 900, color: '#fbbf24' }}>₹</span>
+                            <input
+                              type="number"
+                              min="0"
+                              value={plan.onboardingFeeInr ?? 2999}
+                              onChange={(e) => handlePriceChange(plan.planKey, 'onboardingFeeInr', e.target.value)}
+                              style={{
+                                width: '100%',
+                                fontSize: '1.2rem',
+                                fontWeight: 900,
+                                color: textMain,
+                                backgroundColor: 'transparent',
+                                border: 'none',
+                                outline: 'none'
+                              }}
+                            />
+                          </div>
+                        </div>
 
-                    {isAutoPay && (
-                      <div style={{ backgroundColor: cardBg, border: cardBorder, padding: '0.6rem 0.75rem', borderRadius: '10px' }}>
-                        <label style={{ fontSize: '0.67rem', fontWeight: 800, color: '#34d399', textTransform: 'uppercase', display: 'block' }}>
-                          Monthly AutoPay
-                        </label>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.25rem', marginTop: '0.2rem' }}>
-                          <span style={{ fontWeight: 900, color: '#34d399' }}>₹</span>
-                          <input
-                            type="number"
-                            min="1"
-                            value={plan.priceInr ?? 0}
-                            onChange={(e) => handlePriceChange(plan.planKey, 'priceInr', e.target.value)}
-                            style={{
-                              width: '100%',
-                              fontSize: '1.15rem',
-                              fontWeight: 900,
-                              color: textMain,
-                              backgroundColor: 'transparent',
-                              border: 'none',
-                              outline: 'none'
-                            }}
-                          />
+                        <div style={{ backgroundColor: cardBg, border: cardBorder, padding: '0.6rem 0.75rem', borderRadius: '10px' }}>
+                          <label style={{ fontSize: '0.67rem', fontWeight: 800, color: '#34d399', textTransform: 'uppercase', display: 'block' }}>
+                            Monthly AutoPay
+                          </label>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '0.25rem', marginTop: '0.2rem' }}>
+                            <span style={{ fontWeight: 900, color: '#34d399' }}>₹</span>
+                            <input
+                              type="number"
+                              min="1"
+                              value={plan.priceInr ?? 499}
+                              onChange={(e) => handlePriceChange(plan.planKey, 'priceInr', e.target.value)}
+                              style={{
+                                width: '100%',
+                                fontSize: '1.2rem',
+                                fontWeight: 900,
+                                color: textMain,
+                                backgroundColor: 'transparent',
+                                border: 'none',
+                                outline: 'none'
+                              }}
+                            />
+                          </div>
                         </div>
                       </div>
-                    )}
-                  </div>
 
-                  {/* Billing Mode & First Monthly Deferral */}
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.6rem', marginTop: '0.6rem' }}>
-                    <select
-                      value={plan.billingMode || 'AUTOPAY_MONTHLY'}
-                      onChange={(e) => handlePriceChange(plan.planKey, 'billingMode', e.target.value)}
-                      style={{
-                        fontSize: '0.75rem',
-                        fontWeight: 700,
-                        backgroundColor: cardBg,
-                        color: textMain,
-                        border: cardBorder,
-                        borderRadius: '8px',
-                        padding: '0.45rem 0.55rem',
-                        outline: 'none'
-                      }}
-                    >
-                      <option value="AUTOPAY_MONTHLY">AutoPay Mandate (Monthly)</option>
-                      <option value="ONE_TIME">One-Time Payment Only</option>
-                    </select>
+                      <div style={{ marginTop: '0.6rem' }}>
+                        <select
+                          value={plan.deferFirstChargeMonths ?? 1}
+                          onChange={(e) => handlePriceChange(plan.planKey, 'deferFirstChargeMonths', Number(e.target.value))}
+                          style={{
+                            width: '100%',
+                            fontSize: '0.76rem',
+                            fontWeight: 700,
+                            backgroundColor: cardBg,
+                            color: textMain,
+                            border: cardBorder,
+                            borderRadius: '8px',
+                            padding: '0.45rem 0.6rem',
+                            outline: 'none'
+                          }}
+                        >
+                          <option value={1}>Monthly AutoPay starts exactly 1 month after onboarding (Jan 1 → Feb 1)</option>
+                          <option value={0}>Charge Month 1 immediately on Day 1</option>
+                          <option value={2}>Monthly AutoPay starts 2 months after onboarding</option>
+                        </select>
+                      </div>
 
-                    {isAutoPay && (
-                      <select
-                        value={plan.deferFirstChargeMonths ?? 1}
-                        onChange={(e) => handlePriceChange(plan.planKey, 'deferFirstChargeMonths', Number(e.target.value))}
+                      <div
                         style={{
-                          fontSize: '0.75rem',
-                          fontWeight: 700,
-                          backgroundColor: cardBg,
-                          color: textMain,
-                          border: cardBorder,
-                          borderRadius: '8px',
-                          padding: '0.45rem 0.55rem',
-                          outline: 'none'
+                          marginTop: '0.65rem',
+                          padding: '0.55rem 0.7rem',
+                          borderRadius: '9px',
+                          backgroundColor: 'rgba(16, 185, 129, 0.08)',
+                          border: '1px solid rgba(16, 185, 129, 0.25)',
+                          fontSize: '0.74rem',
+                          color: '#34d399',
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '0.4rem'
                         }}
                       >
-                        <option value={1}>Start Monthly After 1 Month</option>
-                        <option value={0}>Charge Month 1 Today</option>
-                        <option value={2}>Start Monthly After 2 Months</option>
-                      </select>
-                    )}
-                  </div>
-
-                  {/* Live Billing Schedule Preview */}
-                  {isAutoPay && (
-                    <div
-                      style={{
-                        marginTop: '0.65rem',
-                        padding: '0.55rem 0.7rem',
-                        borderRadius: '9px',
-                        backgroundColor: 'rgba(16, 185, 129, 0.08)',
-                        border: '1px solid rgba(16, 185, 129, 0.25)',
-                        fontSize: '0.74rem',
-                        color: '#34d399',
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '0.4rem'
-                      }}
-                    >
-                      <Calendar size={13} style={{ flexShrink: 0 }} />
-                      <span>
-                        If onboarded today: <strong>₹{Number(plan.onboardingFeeInr || 0)}</strong> today →{' '}
-                        <strong>₹{Number(plan.priceInr || 0)}/mo</strong> AutoPay starts{' '}
-                        <strong>{formatNextMonthPreview(plan.deferFirstChargeMonths ?? 1)}</strong>
-                      </span>
-                    </div>
+                        <Calendar size={13} style={{ flexShrink: 0 }} />
+                        <span>
+                          If onboarded today: <strong>₹{Number(plan.onboardingFeeInr || 0).toLocaleString('en-IN')}</strong> today →{' '}
+                          <strong>₹{Number(plan.priceInr || 0).toLocaleString('en-IN')}/mo</strong> AutoPay starts{' '}
+                          <strong>{formatNextMonthPreview(plan.deferFirstChargeMonths ?? 1)}</strong>
+                        </span>
+                      </div>
+                    </>
                   )}
 
                   {/* Features */}
@@ -688,7 +631,7 @@ export default function SubscriptionsTab({ subscriptions = [], theme = 'dark' })
                   onClick={() => handleSavePlan(plan)}
                   disabled={isSaving}
                   style={{
-                    backgroundColor: isPrimaryOnboarding ? '#10b981' : '#6366f1',
+                    backgroundColor: isProPlanCard ? '#10b981' : '#6366f1',
                     color: '#ffffff',
                     border: 'none',
                     borderRadius: '9px',
@@ -703,7 +646,7 @@ export default function SubscriptionsTab({ subscriptions = [], theme = 'dark' })
                   }}
                 >
                   <Save size={14} />
-                  <span>{isSaving ? 'Saving...' : 'Save Pricing & Auto-Sync'}</span>
+                  <span>{isSaving ? 'Saving...' : isFreePlan ? 'Save Free Package Details' : 'Save Pro Pricing & Auto-Sync'}</span>
                 </button>
               </div>
             );

@@ -1702,12 +1702,12 @@ export default function Home({
                       <>
                         <button
                           type="button"
-                          onClick={() => setSelectedLeadModal(item)}
+                          onClick={() => window.open(profileUrl, '_blank')}
                           style={{
                             flex: 1,
-                            backgroundColor: '#2563eb',
-                            color: '#ffffff',
-                            border: 'none',
+                            backgroundColor: '#f1f5f9',
+                            color: '#334155',
+                            border: '1px solid #cbd5e1',
                             borderRadius: '10px',
                             padding: '0.6rem',
                             fontSize: '0.8rem',
@@ -1719,7 +1719,7 @@ export default function Home({
                             gap: '0.35rem'
                           }}
                         >
-                          <Send size={13} /> Enquire
+                          View Profile
                         </button>
                         <button
                           type="button"
@@ -1749,6 +1749,28 @@ export default function Home({
                           <ShieldCheck size={13} /> Claim Profile
                         </button>
                       </>
+                    ) : item.isProPlan === false ? (
+                      <button
+                        type="button"
+                        onClick={() => window.open(profileUrl, '_blank')}
+                        style={{
+                          flex: 1,
+                          backgroundColor: '#eff6ff',
+                          color: '#2563eb',
+                          border: '1px solid #bfdbfe',
+                          borderRadius: '10px',
+                          padding: '0.6rem',
+                          fontSize: '0.82rem',
+                          fontWeight: 800,
+                          cursor: 'pointer',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          gap: '0.35rem'
+                        }}
+                      >
+                        View Business Profile
+                      </button>
                     ) : (
                       <>
                         <button

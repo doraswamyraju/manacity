@@ -1,8 +1,16 @@
 const { PrismaClient } = require('@prisma/client');
 const prisma = new PrismaClient();
 
-const hasActiveLiveTracking = (bg) => {
+const hasActiveProPlan = (bg) => {
   if (!bg || bg.isAllotted === false) return false;
+  if (!Array.isArray(bg.subscriptions)) return false;
+  return bg.subscriptions.some(
+    (s) => s.status === 'ACTIVE' && String(s.tier || 'FREE').toUpperCase() !== 'FREE'
+  );
+};
+
+const hasActiveLiveTracking = (bg) => {
+  if (!hasActiveProPlan(bg)) return false;
   const sub = Array.isArray(bg.subscriptions) ? bg.subscriptions[0] : null;
   if (!sub || !sub.hasLiveTracking) return false;
   if (sub.liveTrackingExpiresAt && new Date(sub.liveTrackingExpiresAt) <= new Date()) return false;
@@ -132,6 +140,7 @@ exports.searchDirectoryListings = async (req, res) => {
       const rawReviewCount = bg.googleReviewCount !== null && bg.googleReviewCount !== undefined ? bg.googleReviewCount : (listing?.reviewCount !== null && listing?.reviewCount !== undefined ? listing.reviewCount : 0);
 
       const isAllotted = bg.isAllotted !== false;
+      const isProPlan = hasActiveProPlan(bg);
       const claimStatus = bg.claimStatus || (isAllotted ? 'CLAIMED' : 'UNCLAIMED');
 
       return {
@@ -143,8 +152,8 @@ exports.searchDirectoryListings = async (req, res) => {
         subdomain: bg.subdomain || null,
         rating: rawRating,
         reviewCount: rawReviewCount,
-        phone: isAllotted ? (bg.mobileNumber || bg.whatsAppNumber || loc?.phone || '9876543210') : null,
-        whatsApp: isAllotted ? (bg.whatsAppNumber || bg.mobileNumber || '9876543210') : null,
+        phone: isProPlan ? (bg.mobileNumber || bg.whatsAppNumber || loc?.phone || '9876543210') : null,
+        whatsApp: isProPlan ? (bg.whatsAppNumber || bg.mobileNumber || '9876543210') : null,
         address: bg.address || loc?.address || `${safeCity.charAt(0).toUpperCase() + safeCity.slice(1)}, Andhra Pradesh`,
         websiteUrl: bg.website || (listing ? listing.websiteUrl : null),
         logoUrl: bg.logoUrl || null,
@@ -152,6 +161,8 @@ exports.searchDirectoryListings = async (req, res) => {
         coverImageUrl: bg.coverImageUrl || (loc?.photos && loc.photos.length > 0 ? loc.photos[0] : null),
         verified: isAllotted && bg.isVerified !== false,
         isAllotted,
+        isProPlan,
+        planTier: isProPlan ? 'PRO' : 'FREE',
         claimStatus,
         isPopular: Boolean(bg.isPopular),
         hasLiveTracking: hasActiveLiveTracking(bg),
@@ -593,6 +604,7 @@ exports.getServiceDetails = async (req, res) => {
         seenName.add(normName);
         const listing = bg.directoryListing;
         const isAllotted = bg.isAllotted !== false;
+        const isProPlan = hasActiveProPlan(bg);
         vendors.push({
           id: bg.id,
           name: bg.name,
@@ -600,8 +612,8 @@ exports.getServiceDetails = async (req, res) => {
           slug: listing ? listing.slug : bg.subdomain,
           subdomain: bg.subdomain || null,
           city: bg.city || cityStr,
-          phone: isAllotted ? (bg.mobileNumber || bg.whatsAppNumber || '9876543210') : null,
-          whatsApp: isAllotted ? (bg.whatsAppNumber || bg.mobileNumber || '9876543210') : null,
+          phone: isProPlan ? (bg.mobileNumber || bg.whatsAppNumber || '9876543210') : null,
+          whatsApp: isProPlan ? (bg.whatsAppNumber || bg.mobileNumber || '9876543210') : null,
           rating: bg.googleRating || bg.rating || 4.9,
           reviewCount: bg.googleReviewCount || bg.reviewCount || 63,
           logoUrl: bg.logoUrl,
@@ -610,6 +622,8 @@ exports.getServiceDetails = async (req, res) => {
           pricingMode: pricingMode || masterItem.pricingMode || 'PRICE',
           price: itemPrice || masterItem.defaultPrice,
           isAllotted,
+          isProPlan,
+          planTier: isProPlan ? 'PRO' : 'FREE',
           isVerifiedManaCity: isAllotted,
           hasLiveTracking: hasActiveLiveTracking(bg),
           avgResponseMinutes: bg.avgResponseMinutes || 15,
@@ -639,6 +653,7 @@ exports.getServiceDetails = async (req, res) => {
           seenName.add(normName);
           const listing = bg.directoryListing;
           const isAllotted = bg.isAllotted !== false;
+          const isProPlan = hasActiveProPlan(bg);
           vendors.push({
             id: bg.id,
             name: bg.name,
@@ -646,8 +661,8 @@ exports.getServiceDetails = async (req, res) => {
             slug: listing ? listing.slug : bg.subdomain,
             subdomain: bg.subdomain || null,
             city: bg.city || cityStr,
-            phone: isAllotted ? (bg.mobileNumber || bg.whatsAppNumber || '9876543210') : null,
-            whatsApp: isAllotted ? (bg.whatsAppNumber || bg.mobileNumber || '9876543210') : null,
+            phone: isProPlan ? (bg.mobileNumber || bg.whatsAppNumber || '9876543210') : null,
+            whatsApp: isProPlan ? (bg.whatsAppNumber || bg.mobileNumber || '9876543210') : null,
             rating: bg.googleRating || bg.rating || 4.9,
             reviewCount: bg.googleReviewCount || bg.reviewCount || 63,
             logoUrl: bg.logoUrl,
@@ -656,6 +671,8 @@ exports.getServiceDetails = async (req, res) => {
             pricingMode: masterItem.pricingMode || 'PRICE',
             price: masterItem.defaultPrice || 4999,
             isAllotted,
+            isProPlan,
+            planTier: isProPlan ? 'PRO' : 'FREE',
             isVerifiedManaCity: isAllotted,
             hasLiveTracking: hasActiveLiveTracking(bg),
             avgResponseMinutes: bg.avgResponseMinutes || 15,

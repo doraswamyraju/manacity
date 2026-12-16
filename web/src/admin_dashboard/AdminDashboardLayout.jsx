@@ -72,13 +72,23 @@ function AdminDashboardLayout({ user, businessGroup, onLogout, setView, onSwitch
     });
   };
 
-  // Performance API Metrics State
+  // Performance API Metrics & Plan Tier State
   const [gbpData, setGbpData] = useState(null);
   const [manacityStats, setManacityStats] = useState(null);
   const [loadingMetrics, setLoadingMetrics] = useState(true);
+  const [activeSubscription, setActiveSubscription] = useState(null);
+
+  const isProPlan = Boolean(
+    user?.role === 'SUPER_ADMIN' ||
+    (activeSubscription && activeSubscription.status === 'ACTIVE' && String(activeSubscription.tier || 'FREE').toUpperCase() !== 'FREE')
+  );
 
   useEffect(() => {
     fetchPerformanceMetrics();
+    axios
+      .get('/api/payments/my-history')
+      .then((res) => setActiveSubscription(res.data?.subscription || null))
+      .catch(() => {});
   }, []);
 
   const fetchPerformanceMetrics = async () => {
@@ -423,19 +433,57 @@ function AdminDashboardLayout({ user, businessGroup, onLogout, setView, onSwitch
           {activeTab === 'locations' && <Locations onBack={() => setActiveTab('overview')} onNavigateToOnboarding={() => setView ? setView('onboarding') : (window.location.href = '/onboarding')} />}
 
           {activeTab === 'catalog-library' && <BusinessLibraryTab theme={theme} />}
-          {activeTab === 'quick-bookings' && <BusinessQuickBookingsTab theme={theme} />}
-          {activeTab === 'website-builder' && <WebsiteBuilder theme={theme} onBack={() => setActiveTab('overview')} />}
-          {(activeTab === 'marketing' || activeTab.startsWith('marketing-')) && (
-            <MarketingTabContainer theme={theme} businessGroup={businessGroup} activeTabOverride={activeTab} />
+
+          {/* PRO-ONLY MODULES (Locked for Free Profile Accounts) */}
+          {['quick-bookings', 'website-builder', 'reviews', 'lms', 'lms-all', 'lms-reports', 'lms-qr', 'lms-settings'].includes(activeTab) && !isProPlan ? (
+            <div style={{
+              backgroundColor: isDark ? '#1e293b' : '#ffffff',
+              border: '1px solid rgba(16, 185, 129, 0.45)',
+              borderRadius: '18px',
+              padding: '2.5rem 2rem',
+              textAlign: 'center',
+              maxWidth: '640px',
+              margin: '2rem auto'
+            }}>
+              <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', padding: '0.28rem 0.75rem', borderRadius: '999px', backgroundColor: 'rgba(16, 185, 129, 0.14)', color: '#10b981', fontSize: '0.74rem', fontWeight: 900, marginBottom: '0.85rem' }}>
+                <Zap size={13} /> MANACITY PRO FEATURE
+              </div>
+              <h2 style={{ margin: '0 0 0.5rem', fontSize: '1.45rem', fontWeight: 900, color: isDark ? '#f8fafc' : '#0f172a' }}>
+                Upgrade to ManaCity Pro to Unlock This Module
+              </h2>
+              <p style={{ margin: '0 0 1.4rem', fontSize: '0.9rem', color: isDark ? '#94a3b8' : '#64748b', lineHeight: 1.6 }}>
+                Your current <strong>Free Profile</strong> includes basic directory visibility only. Upgrade to <strong>ManaCity Pro</strong> (₹2,999 one-time + ₹499/mo AutoPay starting next month) to unlock Click-to-Call, WhatsApp, Live Chat, Lead Management CRM, Website Builder, Reviews &amp; Quick Bookings.
+              </p>
+              <button
+                type="button"
+                onClick={() => setActiveTab('billing')}
+                style={{
+                  padding: '0.82rem 1.5rem',
+                  borderRadius: '11px',
+                  border: 'none',
+                  backgroundColor: '#10b981',
+                  color: '#ffffff',
+                  fontWeight: 900,
+                  fontSize: '0.9rem',
+                  cursor: 'pointer'
+                }}
+              >
+                Upgrade to ManaCity Pro →
+              </button>
+            </div>
+          ) : (
+            <>
+              {activeTab === 'quick-bookings' && <BusinessQuickBookingsTab theme={theme} />}
+              {activeTab === 'website-builder' && <WebsiteBuilder theme={theme} onBack={() => setActiveTab('overview')} />}
+              {activeTab === 'reviews' && <ReviewManagement onBack={() => setActiveTab('overview')} />}
+              {(activeTab === 'lms' || activeTab === 'lms-all' || activeTab === 'lms-reports' || activeTab === 'lms-qr' || activeTab === 'lms-settings') && (
+                <LeadsTableView />
+              )}
+            </>
           )}
+
           {activeTab === 'referrals' && <UserReferralDashboard theme={theme} />}
-          {activeTab === 'reviews' && <ReviewManagement onBack={() => setActiveTab('overview')} />}
           {activeTab === 'billing' && <Billing onBack={() => setActiveTab('overview')} />}
-          
-          {/* LMS Submodules */}
-          {(activeTab === 'lms' || activeTab === 'lms-all' || activeTab === 'lms-reports' || activeTab === 'lms-qr' || activeTab === 'lms-settings') && (
-            <LeadsTableView />
-          )}
 
         </main>
       </div>

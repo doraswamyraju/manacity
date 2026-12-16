@@ -7,8 +7,17 @@
  * Serializes a BusinessGroup model for public exposure.
  * Strictly excludes: letsTrackApiKey, letsTrackTenantId, internal owner IDs, internal metadata.
  */
+function isProBusiness(businessGroup) {
+  if (!businessGroup || businessGroup.isAllotted === false) return false;
+  if (!Array.isArray(businessGroup.subscriptions)) return true; // fallback when subscriptions aren't populated
+  return businessGroup.subscriptions.some(
+    (s) => s.status === 'ACTIVE' && String(s.tier || 'FREE').toUpperCase() !== 'FREE'
+  );
+}
+
 function toPublicBusinessDTO(businessGroup) {
   if (!businessGroup) return null;
+  const isProPlan = isProBusiness(businessGroup);
 
   return {
     id: businessGroup.id,
@@ -16,9 +25,19 @@ function toPublicBusinessDTO(businessGroup) {
     description: businessGroup.description,
     logoUrl: businessGroup.logoUrl,
     bannerUrl: businessGroup.bannerUrl,
-    mobileNumber: businessGroup.mobileNumber,
-    whatsAppNumber: businessGroup.whatsAppNumber,
-    email: businessGroup.email,
+    isProPlan,
+    planTier: isProPlan ? 'PRO' : 'FREE',
+    planFeatures: {
+      clickToCall: isProPlan,
+      whatsApp: isProPlan,
+      liveChat: isProPlan,
+      leadsManagement: isProPlan,
+      gmbManagement: false,
+      metaManagement: false
+    },
+    mobileNumber: isProPlan ? businessGroup.mobileNumber : null,
+    whatsAppNumber: isProPlan ? businessGroup.whatsAppNumber : null,
+    email: isProPlan ? businessGroup.email : null,
     address: businessGroup.address,
     city: businessGroup.city,
     state: businessGroup.state,
@@ -94,8 +113,9 @@ function toPublicWebsiteDTO(website, businessGroup) {
 
   const bg = businessGroup || website.businessGroup || null;
   const isAllotted = bg ? bg.isAllotted !== false : false;
+  const isProPlan = isProBusiness(bg);
   const isSuperAdminOwned = bg?.owner?.role === 'SUPER_ADMIN' && !/vr\s*here/i.test(String(bg?.name || ''));
-  const allowWidget = Boolean(bg && isAllotted && !isSuperAdminOwned && bg.letsTrackApiKey);
+  const allowWidget = Boolean(bg && isAllotted && isProPlan && !isSuperAdminOwned && bg.letsTrackApiKey);
 
   return {
     id: website.id,

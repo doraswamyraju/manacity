@@ -803,10 +803,14 @@ exports.getSubscriptions = async (req, res) => {
 };
 
 
-// 8b. Fetch Configurable Subscription & Builder Plans
+// 8b. Fetch Configurable Subscription Plans (Strictly FREE & PRO)
 exports.getSubscriptionPlans = async (req, res) => {
   try {
+    const { seedDefaultPaymentPlans } = require('./paymentController');
+    await seedDefaultPaymentPlans();
+
     const plans = await prisma.platformPlanPriceConfig.findMany({
+      where: { planKey: { in: ['FREE', 'PRO'] } },
       orderBy: { priceInr: 'asc' }
     });
     res.json({ status: 'success', plans });

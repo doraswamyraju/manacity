@@ -12,82 +12,48 @@ const {
 
 const prisma = new PrismaClient();
 
+const ALLOWED_PLAN_KEYS = ['FREE', 'PRO'];
+
 const DEFAULT_AUTOPAY_PLANS = [
   {
-    planKey: 'BUSINESS_ONBOARDING_AUTOPAY',
-    title: 'ManaCity Business Listing & AutoPay',
-    description: 'One-time business onboarding / profile claim fee paid today; monthly AutoPay starts exactly 1 month later.',
-    purpose: 'BUSINESS_ONBOARDING',
+    planKey: 'FREE',
+    title: 'Free Profile',
+    description: 'Basic business profile listing only. Excludes click-to-call, WhatsApp, live chat, and lead management.',
+    purpose: 'FREE_PROFILE',
+    billingMode: 'ONE_TIME',
+    onboardingFeeInr: 0,
+    priceInr: 0,
+    deferFirstChargeMonths: 0,
+    totalBillingCycles: 1,
+    interval: 'LIFETIME',
+    features: [
+      'Basic Business Profile Listing on ManaCity Directory',
+      'Public Profile Page (manacity.in/site/<slug>)',
+      'Business Name, Address, Photos & Services Display',
+      'No Click-to-Call, WhatsApp, Live Chat, or Lead Management'
+    ],
+    isActive: true,
+    discountPercentage: 0
+  },
+  {
+    planKey: 'PRO',
+    title: 'ManaCity Pro',
+    description: 'One-time ₹2,999 onboarding + ₹499/month AutoPay starting next month. Includes all features except GMB & Meta management for now.',
+    purpose: 'PRO_SUBSCRIPTION',
     billingMode: 'AUTOPAY_MONTHLY',
-    onboardingFeeInr: 999,
+    onboardingFeeInr: 2999,
     priceInr: 499,
     deferFirstChargeMonths: 1,
     totalBillingCycles: 60,
     interval: 'MONTHLY',
     features: [
-      'Verified Local Business Profile & /site/<slug> Storefront',
-      'Direct Customer Calls, WhatsApp & Quote Enquiries (0% Commission)',
-      '1st Month Included — Monthly AutoPay Starts Next Month Same Date',
-      'Lead Management CRM & Google Review QR Standee'
-    ],
-    isActive: true,
-    discountPercentage: 0
-  },
-  {
-    planKey: 'LIVE_TRACKING_MONTHLY',
-    title: 'Quick Services Live Tracking Add-on',
-    description: 'Real-time technician GPS tracking for doorstep customers + green "Live Tracking Available" badge & filter tab.',
-    purpose: 'LIVE_TRACKING_ADDON',
-    billingMode: 'AUTOPAY_MONTHLY',
-    onboardingFeeInr: 299,
-    priceInr: 299,
-    deferFirstChargeMonths: 1,
-    totalBillingCycles: 60,
-    interval: 'MONTHLY',
-    features: [
-      '"Live Tracking Available" Green Badge on Search Results',
-      'Featured in Customer Live Tracking Filter Tab',
-      'Zero-App Technician Mobile GPS Broadcaster',
-      'Live Customer Map, ETA & Automatic Arrival Privacy Cutoff'
-    ],
-    isActive: true,
-    discountPercentage: 0
-  },
-  {
-    planKey: 'PRO_PLATFORM_MONTHLY',
-    title: 'ManaCity Pro Growth Suite (AutoPay)',
-    description: 'All-in-one Pro plan with Smart Website Builder, Live Tracking Add-on, Priority Ranking & Meta Ads Hub.',
-    purpose: 'SUBSCRIPTION',
-    billingMode: 'AUTOPAY_MONTHLY',
-    onboardingFeeInr: 1499,
-    priceInr: 999,
-    deferFirstChargeMonths: 1,
-    totalBillingCycles: 60,
-    interval: 'MONTHLY',
-    features: [
-      'Everything in Business Listing Plan',
-      'Smart Modular Website Builder Included',
-      'Quick Services Live Tracking Add-on Included',
-      'Priority Search Placement & Multi-Location Support'
-    ],
-    isActive: true,
-    discountPercentage: 0
-  },
-  {
-    planKey: 'GBP_SETUP_AGENCY',
-    title: 'Rajugari Ventures GBP Setup & Review Launch',
-    description: 'Done-for-you Google Business Profile creation, verification assistance & review growth setup by Rajugari Ventures.',
-    purpose: 'GBP_SETUP',
-    billingMode: 'ONE_TIME',
-    onboardingFeeInr: 2999,
-    priceInr: 2999,
-    deferFirstChargeMonths: 0,
-    totalBillingCycles: 1,
-    interval: 'LIFETIME',
-    features: [
-      'Complete Google Business Profile Creation & Optimization',
-      'Category, Keyword & Local Tirupati SEO Setup',
-      'Review Management & QR Standee Setup by Rajugari Ventures'
+      'Direct Click-to-Call & WhatsApp Contact Buttons',
+      'Live Customer Chat Widget (LetsTrack)',
+      'Complete Lead Management System (LMS) & Quote Enquiries',
+      'Smart Website Builder & Custom Pricing / Enquire Toggle',
+      'Quick Services Dispatch & Live GPS Tracking',
+      'Google Review QR Standee & Verified Business Badge',
+      '1st Month Included — ₹499/mo AutoPay Starts Same Date Next Month'
     ],
     isActive: true,
     discountPercentage: 0
@@ -100,15 +66,37 @@ const generateInvoiceNumber = () => {
   return `MC-INV-${year}-${suffix}`;
 };
 
-// Seed default AutoPay plans if missing
+// Seed ONLY the 2 canonical plans (FREE & PRO) and deactivate legacy plans
 exports.seedDefaultPaymentPlans = async () => {
   try {
+    // Deactivate any legacy plans so only FREE & PRO are active
+    await prisma.platformPlanPriceConfig.updateMany({
+      where: { planKey: { notIn: ALLOWED_PLAN_KEYS } },
+      data: { isActive: false }
+    });
+
     for (const plan of DEFAULT_AUTOPAY_PLANS) {
       const existing = await prisma.platformPlanPriceConfig.findUnique({
         where: { planKey: plan.planKey }
       });
       if (!existing) {
         await prisma.platformPlanPriceConfig.create({ data: plan });
+      } else if (plan.planKey === 'FREE' && existing.purpose !== 'FREE_PROFILE') {
+        await prisma.platformPlanPriceConfig.update({
+          where: { planKey: 'FREE' },
+          data: {
+            title: plan.title,
+            description: plan.description,
+            purpose: plan.purpose,
+            billingMode: plan.billingMode,
+            onboardingFeeInr: 0,
+            priceInr: 0,
+            deferFirstChargeMonths: 0,
+            interval: 'LIFETIME',
+            features: plan.features,
+            isActive: true
+          }
+        });
       }
     }
   } catch (err) {
@@ -146,27 +134,28 @@ async function fulfillVerifiedTransaction(tx) {
   const keyUpper = String(tx.planKey || '').toUpperCase();
   const purposeUpper = String(tx.purpose || '').toUpperCase();
 
-  if (purposeUpper === 'LIVE_TRACKING_ADDON' || keyUpper.includes('LIVE_TRACKING')) {
-    subPatch.hasLiveTracking = true;
-    subPatch.liveTrackingPlan = 'MONTHLY';
-    subPatch.liveTrackingExpiresAt = addMonthsSameDay(new Date(), 1);
-  } else if (keyUpper.includes('PRO_PLATFORM')) {
+  if (keyUpper === 'PRO' || purposeUpper === 'PRO_SUBSCRIPTION' || keyUpper.includes('PRO')) {
+    // ManaCity Pro unlocks all platform features except GMB & Meta management
     subPatch.tier = 'PREMIUM';
     subPatch.locationLimit = 10;
     subPatch.websiteLimit = 5;
     subPatch.hasAdvancedBuilder = true;
-    subPatch.advancedBuilderPlan = 'MONTHLY_AUTOPAY';
+    subPatch.advancedBuilderPlan = 'PRO_AUTOPAY';
     subPatch.hasLiveTracking = true;
     subPatch.liveTrackingPlan = 'MONTHLY';
     subPatch.liveTrackingExpiresAt = nextBill;
-  } else if (keyUpper.includes('BUILDER')) {
+  } else if (purposeUpper === 'LIVE_TRACKING_ADDON' || keyUpper.includes('LIVE_TRACKING')) {
+    subPatch.hasLiveTracking = true;
+    subPatch.liveTrackingPlan = 'MONTHLY';
+    subPatch.liveTrackingExpiresAt = addMonthsSameDay(new Date(), 1);
+  } else if (purposeUpper === 'BUSINESS_ONBOARDING' || purposeUpper === 'PROFILE_CLAIM') {
+    subPatch.tier = 'PREMIUM';
+    subPatch.locationLimit = 10;
+    subPatch.websiteLimit = 5;
     subPatch.hasAdvancedBuilder = true;
-    subPatch.advancedBuilderPlan = keyUpper.includes('LIFETIME') ? 'LIFETIME' : 'ANNUAL';
-    subPatch.builderExpiresAt = keyUpper.includes('LIFETIME') ? null : addMonthsSameDay(new Date(), 12);
-  } else if (purposeUpper === 'BUSINESS_ONBOARDING' || purposeUpper === 'PROFILE_CLAIM' || keyUpper.includes('ONBOARDING')) {
-    subPatch.tier = existingSub && existingSub.tier !== 'FREE' ? existingSub.tier : 'STARTER';
-    subPatch.locationLimit = Math.max(existingSub?.locationLimit || 1, 3);
-    subPatch.websiteLimit = Math.max(existingSub?.websiteLimit || 1, 2);
+    subPatch.hasLiveTracking = true;
+    subPatch.liveTrackingPlan = 'MONTHLY';
+    subPatch.liveTrackingExpiresAt = nextBill;
   }
 
   if (existingSub) {
@@ -188,22 +177,16 @@ async function fulfillVerifiedTransaction(tx) {
   }
 }
 
-// 1. PUBLIC: Fetch Razorpay Public Config & Active AutoPay Plans
+// 1. PUBLIC: Fetch Razorpay Public Config & Active Packages (ONLY Free & Pro)
 exports.getPaymentConfig = async (req, res) => {
   try {
     const cfg = getRazorpayConfig();
-    let plans = await prisma.platformPlanPriceConfig.findMany({
-      where: { isActive: true },
+    await exports.seedDefaultPaymentPlans();
+
+    const plans = await prisma.platformPlanPriceConfig.findMany({
+      where: { planKey: { in: ALLOWED_PLAN_KEYS }, isActive: true },
       orderBy: { priceInr: 'asc' }
     });
-
-    if (plans.length === 0) {
-      await exports.seedDefaultPaymentPlans();
-      plans = await prisma.platformPlanPriceConfig.findMany({
-        where: { isActive: true },
-        orderBy: { priceInr: 'asc' }
-      });
-    }
 
     const previewNextMonth = addMonthsSameDay(new Date(), 1);
 

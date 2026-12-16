@@ -583,6 +583,7 @@ exports.renderPublicWebsite = async (req, res) => {
         businessGroup: {
           include: {
             owner: { select: { id: true, role: true } },
+            subscriptions: { where: { status: 'ACTIVE' }, orderBy: { createdAt: 'desc' } },
             directoryListing: true,
             locations: { include: { reviews: { orderBy: { createdAt: 'desc' } } } },
             services: { include: { libraryItem: true } },
@@ -597,6 +598,7 @@ exports.renderPublicWebsite = async (req, res) => {
         where: { id: targetBusinessGroupId },
         include: {
           owner: { select: { id: true, role: true } },
+          subscriptions: { where: { status: 'ACTIVE' }, orderBy: { createdAt: 'desc' } },
           directoryListing: true,
           locations: { include: { reviews: { orderBy: { createdAt: 'desc' } } } },
           services: { include: { libraryItem: true } },
@@ -633,6 +635,7 @@ exports.renderPublicWebsite = async (req, res) => {
           businessGroup: {
             include: {
               owner: { select: { id: true, role: true } },
+              subscriptions: { where: { status: 'ACTIVE' }, orderBy: { createdAt: 'desc' } },
               directoryListing: true,
               locations: { include: { reviews: { orderBy: { createdAt: 'desc' } } } },
               services: { include: { libraryItem: true } },

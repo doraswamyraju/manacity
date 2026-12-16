@@ -826,73 +826,80 @@ export default function ServiceDetailsPage({ user }) {
                         </div>
                       </div>
 
-                      {/* ANIMATED ENQUIRE / ORDER NOW BUTTON */}
-                      <button
-                        type="button"
-                        onClick={() => setSelectedVendorForLead(vendor)}
-                        style={{
-                          background: 'linear-gradient(110deg, #2563eb 0%, #3b82f6 30%, #60a5fa 50%, #3b82f6 70%, #2563eb 100%)',
-                          backgroundSize: '250% 100%',
-                          color: '#ffffff',
-                          border: 'none',
-                          borderRadius: '16px',
-                          padding: '0.5rem 0.9rem',
-                          fontSize: '0.85rem',
-                          fontWeight: 900,
-                          cursor: 'pointer',
-                          width: '100%',
-                          textAlign: 'center',
-                          animation: 'enquireButtonShimmer 3s ease-in-out infinite',
-                          boxShadow: '0 4px 14px rgba(37, 99, 235, 0.35)',
-                          letterSpacing: '0.02em'
-                        }}
-                      >
-                        {vendor.pricingMode === 'ENQUIRE' ? 'Enquire for Quote' : 'Enquire / Order'}
-                      </button>
+                      {/* Interactive Lead, WhatsApp & Call Actions (Pro Plan Only) */}
+                      {vendor.isProPlan !== false ? (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => setSelectedVendorForLead(vendor)}
+                            style={{
+                              background: 'linear-gradient(110deg, #2563eb 0%, #3b82f6 30%, #60a5fa 50%, #3b82f6 70%, #2563eb 100%)',
+                              backgroundSize: '250% 100%',
+                              color: '#ffffff',
+                              border: 'none',
+                              borderRadius: '16px',
+                              padding: '0.5rem 0.9rem',
+                              fontSize: '0.85rem',
+                              fontWeight: 900,
+                              cursor: 'pointer',
+                              width: '100%',
+                              textAlign: 'center',
+                              animation: 'enquireButtonShimmer 3s ease-in-out infinite',
+                              boxShadow: '0 4px 14px rgba(37, 99, 235, 0.35)',
+                              letterSpacing: '0.02em'
+                            }}
+                          >
+                            {vendor.pricingMode === 'ENQUIRE' ? 'Enquire for Quote' : 'Enquire / Order'}
+                          </button>
 
-                      {/* Circular WhatsApp & Call Buttons */}
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', width: '100%', justifyContent: 'center' }}>
-                        <button
-                          type="button"
-                          onClick={() => handleWhatsAppLead(vendor)}
-                          style={{
-                            width: '32px',
-                            height: '32px',
-                            borderRadius: '50%',
-                            backgroundColor: '#25d366',
-                            color: '#fff',
-                            border: 'none',
-                            cursor: 'pointer',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            boxShadow: '0 2px 6px rgba(37, 211, 102, 0.25)'
-                          }}
-                          title="Chat on WhatsApp (Logs lead automatically)"
-                        >
-                          <MessageSquare size={14} />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handlePhoneCallLead(vendor)}
-                          style={{
-                            width: '32px',
-                            height: '32px',
-                            borderRadius: '50%',
-                            backgroundColor: '#2563eb',
-                            color: '#fff',
-                            border: 'none',
-                            cursor: 'pointer',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            boxShadow: '0 2px 6px rgba(37, 99, 235, 0.25)'
-                          }}
-                          title="Call Provider (Logs lead automatically)"
-                        >
-                          <Phone size={14} />
-                        </button>
-                      </div>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', width: '100%', justifyContent: 'center' }}>
+                            <button
+                              type="button"
+                              onClick={() => handleWhatsAppLead(vendor)}
+                              style={{
+                                width: '32px',
+                                height: '32px',
+                                borderRadius: '50%',
+                                backgroundColor: '#25d366',
+                                color: '#fff',
+                                border: 'none',
+                                cursor: 'pointer',
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                boxShadow: '0 2px 6px rgba(37, 211, 102, 0.25)'
+                              }}
+                              title="Chat on WhatsApp (Logs lead automatically)"
+                            >
+                              <MessageSquare size={14} />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handlePhoneCallLead(vendor)}
+                              style={{
+                                width: '32px',
+                                height: '32px',
+                                borderRadius: '50%',
+                                backgroundColor: '#2563eb',
+                                color: '#fff',
+                                border: 'none',
+                                cursor: 'pointer',
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                boxShadow: '0 2px 6px rgba(37, 99, 235, 0.25)'
+                              }}
+                              title="Call Provider (Logs lead automatically)"
+                            >
+                              <Phone size={14} />
+                            </button>
+                          </div>
+                        </>
+                      ) : (
+                        <div style={{ width: '100%', fontSize: '0.72rem', fontWeight: 700, color: '#64748b', textAlign: 'center', padding: '0.35rem 0.5rem', backgroundColor: '#f8fafc', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
+                          Basic Profile Listing
+                        </div>
+                      )}
 
                       {/* Storefront Profile Link */}
                       <button
