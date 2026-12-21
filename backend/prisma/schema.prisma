@@ -60,10 +60,13 @@ model BusinessGroup {
   isAllotted      Boolean  @default(true)     // false when created by Super Admin before allotting to client
   claimStatus     String   @default("CLAIMED") // UNCLAIMED, CLAIM_PENDING, CLAIMED
   sourceType      String   @default("ORGANIC") // SCRATCH, GOOGLE_PLACES, ORGANIC
-  isPopular       Boolean  @default(false)
-  avgResponseMinutes Int?                      // e.g. 15, 30 mins response SLA for Quick Services
-  isAvailableToday   Boolean @default(true)    // Provider availability toggle for Quick Services
-  serviceLocalities  String[]                  // Covered Tirupati localities
+  isPopular          Boolean  @default(false)
+  isQuickServicePartner Boolean @default(false)  // Explicitly vetted for Instant Doorstep Quick Services
+  quickServiceSlugs  String[]                    // Approved Quick Service slugs (e.g. ['ro-water-purifier-service'])
+  inspectionFeeInr   Float?                      // Optional starting doorstep visit / inspection fee
+  avgResponseMinutes Int?                        // e.g. 15, 30 mins response SLA for Quick Services
+  isAvailableToday   Boolean @default(true)      // Provider availability toggle for Quick Services
+  serviceLocalities  String[]                    // Covered Tirupati localities
 
   // Wizard Onboarding progress tracking
   setupStep       Int      @default(1) // Current step (1-6)
@@ -1004,6 +1007,9 @@ model Category {
   status          String   @default("ACTIVE") // ACTIVE, DRAFT
   displaySection  String   @default("MAIN")   // MAIN (Explore Categories) or QUICK_SERVICE (Quick Services Spotlight)
   badgeText       String?                     // Optional pill tag for Quick Services (e.g. "30 Min", "Most Booked")
+  arrivalSlaText  String?                     // e.g. "30 Min Arrival", "Same Day"
+  inspectionFeeInr Float?                     // Default starting visit / inspection fee (0 = Free Quote)
+  serviceRateCard Json?                       // [{ id, name, description, pricingMode, startingPriceInr, durationText, popular }]
   showInHero      Boolean  @default(true)
   showInHeader    Boolean  @default(false)
 

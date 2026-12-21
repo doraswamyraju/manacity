@@ -1,5 +1,6 @@
 const { PrismaClient } = require('@prisma/client');
 const prisma = new PrismaClient();
+const { TIRUPATI_LOCALITIES, QUICK_SERVICE_RATE_CARDS } = require('../data/quickServiceRateCards');
 
 const slugify = (text = '') =>
   text
@@ -22,6 +23,48 @@ const parseStringArray = (val) => {
   return [];
 };
 
+const parseRateCard = (val) => {
+  if (!val) return [];
+  let arr = val;
+  if (typeof val === 'string') {
+    try {
+      arr = JSON.parse(val);
+    } catch {
+      return [];
+    }
+  }
+  if (!Array.isArray(arr)) return [];
+  return arr
+    .filter((item) => item && String(item.name || '').trim())
+    .map((item, idx) => ({
+      id: String(item.id || `task-${idx + 1}`).trim(),
+      name: String(item.name).trim(),
+      description: String(item.description || '').trim(),
+      pricingMode: item.pricingMode === 'ENQUIRE' ? 'ENQUIRE' : 'PRICE',
+      startingPriceInr:
+        item.pricingMode === 'ENQUIRE' || item.startingPriceInr === '' || item.startingPriceInr === null || item.startingPriceInr === undefined
+          ? null
+          : Number(item.startingPriceInr),
+      durationText: String(item.durationText || '').trim(),
+      popular: Boolean(item.popular)
+    }));
+};
+
+const hasActiveLiveTracking = (bg) => {
+  if (!bg || bg.isAllotted === false) return false;
+  const sub = Array.isArray(bg.subscriptions) ? bg.subscriptions[0] : null;
+  if (!sub || !sub.hasLiveTracking) return false;
+  if (sub.liveTrackingExpiresAt && new Date(sub.liveTrackingExpiresAt) <= new Date()) return false;
+  return true;
+};
+
+const hasActiveProPlan = (bg) => {
+  if (!bg || bg.isAllotted === false) return false;
+  if (!Array.isArray(bg.subscriptions)) return false;
+  return bg.subscriptions.some(
+    (s) => s.status === 'ACTIVE' && String(s.tier || 'FREE').toUpperCase() !== 'FREE'
+  );
+};
 const parseFaqs = (val) => {
   if (!val) return [];
   if (Array.isArray(val)) {
@@ -889,12 +932,44 @@ exports.seedDefaultCategories = async () => {
 
     if (quickCount === 0) {
       for (const qcat of DEFAULT_QUICK_SERVICES) {
+        const rc = QUICK_SERVICE_RATE_CARDS[qcat.slug] || {};
         await prisma.category.upsert({
           where: { slug: qcat.slug },
           update: {},
-          create: qcat
+          create: {
+            ...qcat,
+            arrivalSlaText: rc.arrivalSlaText || qcat.badgeText || 'Fast Arrival',
+            inspectionFeeInr: rc.inspectionFeeInr !== undefined ? rc.inspectionFeeInr : null,
+            shortIntro: rc.shortIntro || qcat.description || null,
+            seoContent: rc.seoContent || null,
+            serviceRateCard: rc.serviceRateCard || [],
+            faqs: (rc.faqs && rc.faqs.length > 0) ? rc.faqs : (qcat.faqs || [])
+          }
         });
         seededCount++;
+      }
+    } else {
+      // Backfill rate cards / arrival SLA on existing Quick Services that don't have one yet
+      const existingQuick = await prisma.category.findMany({
+        where: { displaySection: 'QUICK_SERVICE' }
+      });
+      for (const cat of existingQuick) {
+        const rc = QUICK_SERVICE_RATE_CARDS[cat.slug];
+        if (!rc) continue;
+        const hasRateCard = Array.isArray(cat.serviceRateCard) && cat.serviceRateCard.length > 0;
+        if (!hasRateCard || !cat.arrivalSlaText) {
+          await prisma.category.update({
+            where: { id: cat.id },
+            data: {
+              arrivalSlaText: cat.arrivalSlaText || rc.arrivalSlaText || cat.badgeText || 'Fast Arrival',
+              inspectionFeeInr: cat.inspectionFeeInr !== null && cat.inspectionFeeInr !== undefined ? cat.inspectionFeeInr : (rc.inspectionFeeInr ?? null),
+              shortIntro: cat.shortIntro || rc.shortIntro || cat.description || null,
+              seoContent: cat.seoContent || rc.seoContent || null,
+              serviceRateCard: hasRateCard ? cat.serviceRateCard : (rc.serviceRateCard || []),
+              faqs: (Array.isArray(cat.faqs) && cat.faqs.length > 0) ? cat.faqs : (rc.faqs || [])
+            }
+          });
+        }
       }
     }
 
@@ -1015,27 +1090,116 @@ exports.getPublicCategories = async (req, res) => {
   }
 };
 
-// PUBLIC: Single Category Details (SEO + FAQs)
+// PUBLIC: Single Category Details (SEO + FAQs + Quick Service Rate Card & Vetted Partners)
 exports.getPublicCategoryBySlug = async (req, res) => {
   try {
-    const { slug } = req.params;
+    await exports.seedDefaultCategories();
+
+    const slugLower = String(req.params.slug || '').trim().toLowerCase();
+    const cityStr = String(req.query.city || 'tirupati').trim().toLowerCase();
+
     const category = await prisma.category.findUnique({
-      where: { slug: slug.toLowerCase() }
+      where: { slug: slugLower }
     });
 
     if (!category) {
       return res.status(404).json({ error: 'Category not found.' });
     }
 
-    const coreServices = await prisma.productServiceLibrary.findMany({
-      where: {
-        category: { equals: category.name, mode: 'insensitive' },
-        status: 'APPROVED'
-      },
-      orderBy: { name: 'asc' }
+    const [coreServices, allActiveBgs] = await Promise.all([
+      prisma.productServiceLibrary.findMany({
+        where: {
+          category: { equals: category.name, mode: 'insensitive' },
+          status: 'APPROVED'
+        },
+        orderBy: { name: 'asc' }
+      }),
+      prisma.businessGroup.findMany({
+        where: { status: { not: 'DISABLED' } },
+        include: {
+          directoryListing: true,
+          locations: true,
+          subscriptions: {
+            where: { status: 'ACTIVE' },
+            orderBy: { createdAt: 'desc' }
+          }
+        },
+        orderBy: { createdAt: 'desc' }
+      })
+    ]);
+
+    const isQuick = category.displaySection === 'QUICK_SERVICE';
+    const catNameLower = (category.name || '').toLowerCase();
+    const shortLower = (category.shortName || '').toLowerCase();
+
+    // Filter businesses cleanly:
+    // For QUICK_SERVICE: prioritize explicitly vetted `isQuickServicePartner` businesses tagged with this slug!
+    const matchingBgs = allActiveBgs.filter((bg) => {
+      if ((bg.name || '').toLowerCase().includes('manacity test')) return false;
+      const bgCity = (bg.city || bg.locations?.[0]?.city || 'tirupati').toLowerCase();
+      if (cityStr !== 'all' && bgCity !== cityStr) return false;
+
+      if (isQuick) {
+        return Boolean(
+          bg.isQuickServicePartner &&
+          Array.isArray(bg.quickServiceSlugs) &&
+          bg.quickServiceSlugs.includes(category.slug)
+        );
+      }
+
+      const bgCat = (bg.category || bg.directoryListing?.category || '').toLowerCase();
+      return bgCat.includes(catNameLower) || (shortLower && bgCat.includes(shortLower));
     });
 
-    return res.json({ status: 'success', category, coreServices });
+    const formatPartner = (bg) => {
+      const listing = bg.directoryListing;
+      const loc = bg.locations?.[0];
+      const isAllotted = bg.isAllotted !== false;
+      const isProPlan = hasActiveProPlan(bg);
+      return {
+        id: bg.id,
+        name: bg.name,
+        slug: listing?.slug || bg.subdomain || bg.id,
+        category: bg.category || listing?.category || category.name,
+        city: (bg.city || loc?.city || cityStr).toLowerCase(),
+        address: bg.address || loc?.address || `${cityStr.charAt(0).toUpperCase() + cityStr.slice(1)}, Andhra Pradesh`,
+        logoUrl: bg.logoUrl || null,
+        coverImageUrl: bg.coverImageUrl || null,
+        rating: bg.googleRating ?? listing?.rating ?? 4.9,
+        reviewCount: bg.googleReviewCount ?? listing?.reviewCount ?? 0,
+        isAllotted,
+        isProPlan,
+        isVerified: isAllotted && bg.isVerified !== false,
+        isQuickServicePartner: Boolean(bg.isQuickServicePartner),
+        quickServiceSlugs: bg.quickServiceSlugs || [],
+        inspectionFeeInr: bg.inspectionFeeInr !== null && bg.inspectionFeeInr !== undefined
+          ? bg.inspectionFeeInr
+          : (category.inspectionFeeInr ?? null),
+        avgResponseMinutes: bg.avgResponseMinutes || 30,
+        isAvailableToday: bg.isAvailableToday !== false,
+        serviceLocalities: bg.serviceLocalities || [],
+        hasLiveTracking: hasActiveLiveTracking(bg),
+        phone: isProPlan ? (bg.mobileNumber || bg.whatsAppNumber || loc?.phone || null) : null,
+        whatsApp: isProPlan ? (bg.whatsAppNumber || bg.mobileNumber || null) : null
+      };
+    };
+
+    const partners = matchingBgs
+      .map(formatPartner)
+      .sort((a, b) => {
+        if (b.hasLiveTracking !== a.hasLiveTracking) return Number(b.hasLiveTracking) - Number(a.hasLiveTracking);
+        if (b.isProPlan !== a.isProPlan) return Number(b.isProPlan) - Number(a.isProPlan);
+        if (a.avgResponseMinutes !== b.avgResponseMinutes) return a.avgResponseMinutes - b.avgResponseMinutes;
+        return (b.rating || 0) - (a.rating || 0);
+      });
+
+    return res.json({
+      status: 'success',
+      category,
+      coreServices,
+      partners,
+      tirupatiLocalities: TIRUPATI_LOCALITIES
+    });
   } catch (error) {
     console.error('Get public category by slug error:', error);
     return res.status(500).json({ error: 'Failed to load category.' });
@@ -1103,6 +1267,9 @@ exports.createCategory = async (req, res) => {
       status,
       displaySection,
       badgeText,
+      arrivalSlaText,
+      inspectionFeeInr,
+      serviceRateCard,
       showInHero,
       showInHeader,
       h1Title,
@@ -1144,6 +1311,9 @@ exports.createCategory = async (req, res) => {
         status: status === 'DRAFT' ? 'DRAFT' : 'ACTIVE',
         displaySection: displaySection === 'QUICK_SERVICE' ? 'QUICK_SERVICE' : 'MAIN',
         badgeText: badgeText ? badgeText.trim() : null,
+        arrivalSlaText: arrivalSlaText ? arrivalSlaText.trim() : null,
+        inspectionFeeInr: inspectionFeeInr !== undefined && inspectionFeeInr !== '' && inspectionFeeInr !== null ? Number(inspectionFeeInr) : null,
+        serviceRateCard: parseRateCard(serviceRateCard),
         showInHero: showInHero !== undefined ? Boolean(showInHero) : true,
         showInHeader: Boolean(showInHeader),
         h1Title: h1Title ? h1Title.trim() : null,
@@ -1186,6 +1356,9 @@ exports.updateCategory = async (req, res) => {
       status,
       displaySection,
       badgeText,
+      arrivalSlaText,
+      inspectionFeeInr,
+      serviceRateCard,
       showInHero,
       showInHeader,
       h1Title,
@@ -1227,6 +1400,12 @@ exports.updateCategory = async (req, res) => {
         status: status === 'DRAFT' || status === 'ACTIVE' ? status : existing.status,
         displaySection: displaySection === 'QUICK_SERVICE' || displaySection === 'MAIN' ? displaySection : (existing.displaySection || 'MAIN'),
         badgeText: badgeText !== undefined ? (badgeText ? badgeText.trim() : null) : existing.badgeText,
+        arrivalSlaText: arrivalSlaText !== undefined ? (arrivalSlaText ? arrivalSlaText.trim() : null) : existing.arrivalSlaText,
+        inspectionFeeInr:
+          inspectionFeeInr !== undefined
+            ? (inspectionFeeInr === '' || inspectionFeeInr === null ? null : Number(inspectionFeeInr))
+            : existing.inspectionFeeInr,
+        serviceRateCard: serviceRateCard !== undefined ? parseRateCard(serviceRateCard) : existing.serviceRateCard,
         showInHero: showInHero !== undefined ? Boolean(showInHero) : existing.showInHero,
         showInHeader: showInHeader !== undefined ? Boolean(showInHeader) : existing.showInHeader,
         h1Title: h1Title !== undefined ? (h1Title ? h1Title.trim() : null) : existing.h1Title,

@@ -21,9 +21,25 @@ import {
   Wand2,
   Lock,
   RefreshCw,
-  ClipboardCheck
+  ClipboardCheck,
+  Zap
 } from 'lucide-react';
 import OnboardingWizard from '../pages/OnboardingWizard';
+
+const TIRUPATI_LOCALITIES = [
+  'KT Road / Central Tirupati',
+  'Air Bypass Road',
+  'Renigunta Road',
+  'Tiruchanur / Padmavathi Puram',
+  'SV University / Chandragiri Rd',
+  'Balaji Colony / Bairagi Patteda',
+  'Korlagunta / Leela Mahal',
+  'Alipiri / Kapila Theertham',
+  'MR Palli / Avilala',
+  'RC Road / TUDA Plots',
+  'Karakambadi / Mangalam',
+  'Settipalli / Akkarampalle'
+];
 
 const DOC_TYPE_LABELS = {
   GST: 'GST Certificate',
@@ -68,6 +84,68 @@ function BusinessesTab({ businesses, setBusinesses, searchQuery, setSearchQuery,
 
   // 2. Onboarding Wizard Modal State
   const [wizardBusinessId, setWizardBusinessId] = useState(null);
+
+  // 2b. Quick Service Partner Configuration Modal State
+  const [qsPartnerTarget, setQsPartnerTarget] = useState(null);
+  const [qsEnabled, setQsEnabled] = useState(false);
+  const [qsSelectedSlugs, setQsSelectedSlugs] = useState([]);
+  const [qsResponseMins, setQsResponseMins] = useState('30');
+  const [qsInspectionFee, setQsInspectionFee] = useState('199');
+  const [qsAvailableToday, setQsAvailableToday] = useState(true);
+  const [qsLocalities, setQsLocalities] = useState([]);
+  const [qsSaving, setQsSaving] = useState(false);
+
+  const openQsPartnerModal = (bus) => {
+    setQsPartnerTarget(bus);
+    setQsEnabled(Boolean(bus.isQuickServicePartner));
+    setQsSelectedSlugs(Array.isArray(bus.quickServiceSlugs) ? bus.quickServiceSlugs : []);
+    setQsResponseMins(String(bus.avgResponseMinutes || 30));
+    setQsInspectionFee(bus.inspectionFeeInr !== null && bus.inspectionFeeInr !== undefined ? String(bus.inspectionFeeInr) : '199');
+    setQsAvailableToday(bus.isAvailableToday !== false);
+    setQsLocalities(Array.isArray(bus.serviceLocalities) ? bus.serviceLocalities : []);
+  };
+
+  const handleSaveQsPartner = async () => {
+    if (!qsPartnerTarget) return;
+    if (qsEnabled && qsSelectedSlugs.length === 0) {
+      alert('Please select at least 1 Quick Service this partner handles.');
+      return;
+    }
+    setQsSaving(true);
+    try {
+      const res = await axios.patch(`/api/admin/businesses/${qsPartnerTarget.id}/quick-service-partner`, {
+        isQuickServicePartner: qsEnabled,
+        quickServiceSlugs: qsEnabled ? qsSelectedSlugs : [],
+        avgResponseMinutes: Number(qsResponseMins) || 30,
+        inspectionFeeInr: qsInspectionFee === '' ? null : Number(qsInspectionFee),
+        isAvailableToday: qsAvailableToday,
+        serviceLocalities: qsLocalities
+      });
+      const updated = res.data?.business;
+      if (setBusinesses && updated) {
+        setBusinesses((prev) =>
+          prev.map((b) =>
+            b.id === qsPartnerTarget.id
+              ? {
+                  ...b,
+                  isQuickServicePartner: Boolean(updated.isQuickServicePartner),
+                  quickServiceSlugs: updated.quickServiceSlugs || [],
+                  avgResponseMinutes: updated.avgResponseMinutes || 30,
+                  inspectionFeeInr: updated.inspectionFeeInr ?? null,
+                  isAvailableToday: updated.isAvailableToday !== false,
+                  serviceLocalities: updated.serviceLocalities || []
+                }
+              : b
+          )
+        );
+      }
+      setQsPartnerTarget(null);
+    } catch (err) {
+      alert(err.response?.data?.error || 'Failed to save Quick Service Partner settings.');
+    } finally {
+      setQsSaving(false);
+    }
+  };
   const [showWizardModal, setShowWizardModal] = useState(false);
 
   // 3. Add Business Modal State (From Scratch OR Google Places, Allotted OR Unallotted)
@@ -1627,6 +1705,29 @@ function BusinessesTab({ businesses, setBusinesses, searchQuery, setSearchQuery,
                           <span style={{ color: textMuted, fontSize: '0.7rem' }}>
                             • {bus.sourceType === 'SCRATCH' ? 'Manual' : bus.sourceType === 'GOOGLE_PLACES' ? 'Google Places' : 'Organic'}
                           </span>
+                          <button
+                            type="button"
+                            onClick={() => openQsPartnerModal(bus)}
+                            style={{
+                              padding: '0.14rem 0.5rem',
+                              borderRadius: '7px',
+                              border: bus.isQuickServicePartner ? '1px solid rgba(251, 191, 36, 0.55)' : inputBorder,
+                              backgroundColor: bus.isQuickServicePartner ? 'rgba(251, 191, 36, 0.16)' : 'transparent',
+                              color: bus.isQuickServicePartner ? '#fbbf24' : textMuted,
+                              fontSize: '0.68rem',
+                              fontWeight: 800,
+                              cursor: 'pointer',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '0.22rem'
+                            }}
+                            title="Configure as Instant Quick Service Partner"
+                          >
+                            <Zap size={10} fill={bus.isQuickServicePartner ? '#fbbf24' : 'none'} />
+                            {bus.isQuickServicePartner
+                              ? `QS Partner (${(bus.quickServiceSlugs || []).length})`
+                              : '+ QS Partner'}
+                          </button>
                         </div>
                       </td>
 
@@ -1999,6 +2100,208 @@ function BusinessesTab({ businesses, setBusinesses, searchQuery, setSearchQuery,
               ))}
             </div>
           )}
+        </div>
+      )}
+
+      {/* Quick Service Partner Assignment Modal */}
+      {qsPartnerTarget && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            backgroundColor: 'rgba(0,0,0,0.75)',
+            backdropFilter: 'blur(5px)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 10000,
+            padding: '1rem'
+          }}
+        >
+          <div
+            style={{
+              backgroundColor: cardBg,
+              border: cardBorder,
+              borderRadius: '18px',
+              width: '100%',
+              maxWidth: '620px',
+              maxHeight: '90vh',
+              overflowY: 'auto',
+              padding: '1.5rem',
+              color: textMain,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '1rem'
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <div>
+                <h3 style={{ margin: 0, fontSize: '1.15rem', fontWeight: 900, display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+                  <Zap size={18} color="#fbbf24" fill="#fbbf24" /> Quick Service Partner Setup
+                </h3>
+                <div style={{ fontSize: '0.78rem', color: textMuted, marginTop: '0.2rem' }}>
+                  {qsPartnerTarget.name} — separate vetted doorstep pros from regular directory companies.
+                </div>
+              </div>
+              <button type="button" onClick={() => setQsPartnerTarget(null)} style={{ background: 'none', border: 'none', color: textMuted, cursor: 'pointer' }}>
+                <X size={20} />
+              </button>
+            </div>
+
+            <label
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                padding: '0.85rem 1rem',
+                borderRadius: '12px',
+                backgroundColor: qsEnabled ? 'rgba(251, 191, 36, 0.14)' : inputBg,
+                border: qsEnabled ? '1px solid rgba(251, 191, 36, 0.5)' : inputBorder,
+                cursor: 'pointer'
+              }}
+            >
+              <div>
+                <div style={{ fontWeight: 800, fontSize: '0.88rem', color: textMain }}>
+                  Approve as Instant Doorstep Quick Service Partner
+                </div>
+                <div style={{ fontSize: '0.74rem', color: textMuted }}>
+                  Only approved Quick Service Partners appear on dedicated Quick Service landing pages.
+                </div>
+              </div>
+              <input
+                type="checkbox"
+                checked={qsEnabled}
+                onChange={(e) => setQsEnabled(e.target.checked)}
+                style={{ width: '18px', height: '18px', accentColor: '#f59e0b' }}
+              />
+            </label>
+
+            {qsEnabled && (
+              <>
+                <div>
+                  <label style={{ fontSize: '0.78rem', fontWeight: 800, color: textMain, display: 'block', marginBottom: '0.45rem' }}>
+                    Select Quick Services Handled ({qsSelectedSlugs.length} selected)
+                  </label>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem' }}>
+                    {dbCategories
+                      .filter((c) => c.displaySection === 'QUICK_SERVICE')
+                      .map((qc) => {
+                        const checked = qsSelectedSlugs.includes(qc.slug);
+                        return (
+                          <button
+                            key={qc.slug}
+                            type="button"
+                            onClick={() =>
+                              setQsSelectedSlugs((prev) =>
+                                prev.includes(qc.slug) ? prev.filter((s) => s !== qc.slug) : [...prev, qc.slug]
+                              )
+                            }
+                            style={{
+                              padding: '0.38rem 0.72rem',
+                              borderRadius: '999px',
+                              border: checked ? '1px solid #f59e0b' : inputBorder,
+                              backgroundColor: checked ? 'rgba(245, 158, 11, 0.2)' : inputBg,
+                              color: checked ? '#fbbf24' : textMuted,
+                              fontSize: '0.76rem',
+                              fontWeight: 700,
+                              cursor: 'pointer'
+                            }}
+                          >
+                            {checked ? '✓ ' : '+ '}{qc.shortName || qc.name}
+                          </button>
+                        );
+                      })}
+                  </div>
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '0.75rem' }}>
+                  <div>
+                    <label style={{ fontSize: '0.74rem', fontWeight: 700, color: textMuted, display: 'block', marginBottom: '0.25rem' }}>Arrival SLA (mins)</label>
+                    <select
+                      value={qsResponseMins}
+                      onChange={(e) => setQsResponseMins(e.target.value)}
+                      style={{ width: '100%', padding: '0.52rem', borderRadius: '8px', backgroundColor: inputBg, border: inputBorder, color: textMain, fontSize: '0.82rem' }}
+                    >
+                      <option value="15">15 mins</option>
+                      <option value="30">30 mins</option>
+                      <option value="45">45 mins</option>
+                      <option value="60">60 mins</option>
+                      <option value="120">Same Day (2 hrs)</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label style={{ fontSize: '0.74rem', fontWeight: 700, color: textMuted, display: 'block', marginBottom: '0.25rem' }}>Visit / Inspection ₹</label>
+                    <input
+                      type="number"
+                      min="0"
+                      value={qsInspectionFee}
+                      onChange={(e) => setQsInspectionFee(e.target.value)}
+                      placeholder="199 (0 = Free)"
+                      style={{ width: '100%', padding: '0.52rem', borderRadius: '8px', backgroundColor: inputBg, border: inputBorder, color: textMain, fontSize: '0.82rem', boxSizing: 'border-box' }}
+                    />
+                  </div>
+                  <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'flex-end' }}>
+                    <label style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', padding: '0.52rem', borderRadius: '8px', backgroundColor: inputBg, border: inputBorder, fontSize: '0.78rem', fontWeight: 700, cursor: 'pointer' }}>
+                      <input type="checkbox" checked={qsAvailableToday} onChange={(e) => setQsAvailableToday(e.target.checked)} />
+                      Available Today
+                    </label>
+                  </div>
+                </div>
+
+                <div>
+                  <label style={{ fontSize: '0.78rem', fontWeight: 800, color: textMain, display: 'block', marginBottom: '0.4rem' }}>
+                    Tirupati Service Localities Covered ({qsLocalities.length === 0 ? 'All Tirupati' : `${qsLocalities.length} areas`})
+                  </label>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.35rem' }}>
+                    {TIRUPATI_LOCALITIES.map((loc) => {
+                      const active = qsLocalities.includes(loc);
+                      return (
+                        <button
+                          key={loc}
+                          type="button"
+                          onClick={() =>
+                            setQsLocalities((prev) =>
+                              prev.includes(loc) ? prev.filter((l) => l !== loc) : [...prev, loc]
+                            )
+                          }
+                          style={{
+                            padding: '0.3rem 0.6rem',
+                            borderRadius: '8px',
+                            border: active ? '1px solid #38bdf8' : inputBorder,
+                            backgroundColor: active ? 'rgba(56, 189, 248, 0.16)' : inputBg,
+                            color: active ? '#38bdf8' : textMuted,
+                            fontSize: '0.72rem',
+                            fontWeight: 700,
+                            cursor: 'pointer'
+                          }}
+                        >
+                          {active ? '✓ ' : ''}{loc}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </>
+            )}
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.6rem', paddingTop: '0.5rem', borderTop: cardBorder }}>
+              <button
+                type="button"
+                onClick={() => setQsPartnerTarget(null)}
+                style={{ padding: '0.58rem 1rem', borderRadius: '9px', border: inputBorder, backgroundColor: 'transparent', color: textMain, fontWeight: 700, fontSize: '0.82rem', cursor: 'pointer' }}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={qsSaving}
+                onClick={handleSaveQsPartner}
+                style={{ padding: '0.58rem 1.25rem', borderRadius: '9px', border: 'none', backgroundColor: '#f59e0b', color: '#0f172a', fontWeight: 900, fontSize: '0.84rem', cursor: qsSaving ? 'not-allowed' : 'pointer' }}
+              >
+                {qsSaving ? 'Saving...' : 'Save Quick Service Partner'}
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>

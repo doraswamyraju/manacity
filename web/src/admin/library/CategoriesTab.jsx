@@ -35,6 +35,9 @@ const EMPTY_FORM = {
   status: 'ACTIVE',
   displaySection: 'MAIN',
   badgeText: '',
+  arrivalSlaText: '',
+  inspectionFeeInr: '',
+  serviceRateCard: [],
   showInHero: true,
   showInHeader: false,
   h1Title: '',
@@ -138,6 +141,9 @@ function CategoriesTab({ theme }) {
       status: cat.status || 'ACTIVE',
       displaySection: cat.displaySection || 'MAIN',
       badgeText: cat.badgeText || '',
+      arrivalSlaText: cat.arrivalSlaText || '',
+      inspectionFeeInr: cat.inspectionFeeInr !== null && cat.inspectionFeeInr !== undefined ? String(cat.inspectionFeeInr) : '',
+      serviceRateCard: Array.isArray(cat.serviceRateCard) ? cat.serviceRateCard : [],
       showInHero: cat.showInHero !== false,
       showInHeader: Boolean(cat.showInHeader),
       h1Title: cat.h1Title || '',
@@ -210,6 +216,9 @@ function CategoriesTab({ theme }) {
         status: form.status,
         displaySection: form.displaySection,
         badgeText: form.badgeText.trim(),
+        arrivalSlaText: form.arrivalSlaText.trim(),
+        inspectionFeeInr: form.inspectionFeeInr === '' ? null : Number(form.inspectionFeeInr),
+        serviceRateCard: (form.serviceRateCard || []).filter((r) => r.name?.trim()),
         showInHero: form.showInHero,
         showInHeader: form.showInHeader,
         h1Title: form.h1Title.trim(),
@@ -738,11 +747,12 @@ function CategoriesTab({ theme }) {
             </div>
 
             {/* Modal Section Tabs */}
-            <div style={{ display: 'flex', gap: '0.4rem', padding: '0.75rem 1.5rem', borderBottom: cardBorder, backgroundColor: isDark ? 'rgba(15,23,42,0.4)' : '#f8fafc' }}>
+            <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap', padding: '0.75rem 1.5rem', borderBottom: cardBorder, backgroundColor: isDark ? 'rgba(15,23,42,0.4)' : '#f8fafc' }}>
               {[
                 { id: 'GENERAL', label: '1. General & Hero' },
                 { id: 'MEDIA', label: '2. Small Image & Colors' },
-                { id: 'SEO', label: '3. Google SEO & FAQs' }
+                ...(form.displaySection === 'QUICK_SERVICE' ? [{ id: 'RATE_CARD', label: '3. Quick Service Rate Card' }] : []),
+                { id: 'SEO', label: form.displaySection === 'QUICK_SERVICE' ? '4. Google SEO & FAQs' : '3. Google SEO & FAQs' }
               ].map((t) => (
                 <button
                   key={t.id}
@@ -1154,6 +1164,188 @@ function CategoriesTab({ theme }) {
                           ))}
                         </div>
                       )}
+                    </div>
+                  </>
+                )}
+
+                {modalTab === 'RATE_CARD' && (
+                  <>
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.85rem' }}>
+                      <div>
+                        <label style={labelStyle}>Doorstep Arrival SLA Label</label>
+                        <input
+                          type="text"
+                          placeholder="e.g. 30–60 Min Arrival / Same Day"
+                          value={form.arrivalSlaText}
+                          onChange={(e) => setForm({ ...form, arrivalSlaText: e.target.value })}
+                          style={inputStyle}
+                        />
+                      </div>
+                      <div>
+                        <label style={labelStyle}>Default Inspection / Visit Fee (₹, 0 = Free)</label>
+                        <input
+                          type="number"
+                          min="0"
+                          placeholder="e.g. 199"
+                          value={form.inspectionFeeInr}
+                          onChange={(e) => setForm({ ...form, inspectionFeeInr: e.target.value })}
+                          style={inputStyle}
+                        />
+                      </div>
+                    </div>
+
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '0.25rem' }}>
+                      <div>
+                        <div style={{ fontSize: '0.84rem', fontWeight: 800, color: textMain }}>
+                          Interactive Sub-Service Menu &amp; Rate Card ({(form.serviceRateCard || []).length} tasks)
+                        </div>
+                        <div style={{ fontSize: '0.73rem', color: textMuted }}>
+                          Customers pick from these structured tasks on the dedicated Quick Service page.
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setForm((prev) => ({
+                            ...prev,
+                            serviceRateCard: [
+                              ...(prev.serviceRateCard || []),
+                              {
+                                id: `task-${Date.now()}`,
+                                name: '',
+                                description: '',
+                                pricingMode: 'PRICE',
+                                startingPriceInr: 299,
+                                durationText: '45 mins',
+                                popular: false
+                              }
+                            ]
+                          }))
+                        }
+                        style={{
+                          padding: '0.4rem 0.8rem',
+                          borderRadius: '8px',
+                          border: 'none',
+                          backgroundColor: '#10b981',
+                          color: '#ffffff',
+                          fontSize: '0.76rem',
+                          fontWeight: 800,
+                          cursor: 'pointer',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: '0.3rem'
+                        }}
+                      >
+                        <Plus size={13} /> Add Sub-Service
+                      </button>
+                    </div>
+
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+                      {(form.serviceRateCard || []).map((item, idx) => (
+                        <div
+                          key={item.id || idx}
+                          style={{
+                            padding: '0.85rem',
+                            borderRadius: '12px',
+                            backgroundColor: inputBg,
+                            border: inputBorder,
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: '0.55rem'
+                          }}
+                        >
+                          <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
+                            <input
+                              type="text"
+                              placeholder="Sub-service title (e.g. RO Filter & Membrane Change)"
+                              value={item.name || ''}
+                              onChange={(e) => {
+                                const next = [...form.serviceRateCard];
+                                next[idx] = { ...next[idx], name: e.target.value };
+                                setForm({ ...form, serviceRateCard: next });
+                              }}
+                              style={inputStyle}
+                            />
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const next = form.serviceRateCard.filter((_, i) => i !== idx);
+                                setForm({ ...form, serviceRateCard: next });
+                              }}
+                              style={{ background: 'none', border: 'none', color: '#ef4444', cursor: 'pointer', padding: '0.25rem' }}
+                              title="Remove task"
+                            >
+                              <Trash2 size={15} />
+                            </button>
+                          </div>
+
+                          <input
+                            type="text"
+                            placeholder="Short description of what's included..."
+                            value={item.description || ''}
+                            onChange={(e) => {
+                              const next = [...form.serviceRateCard];
+                              next[idx] = { ...next[idx], description: e.target.value };
+                              setForm({ ...form, serviceRateCard: next });
+                            }}
+                            style={{ ...inputStyle, fontSize: '0.78rem' }}
+                          />
+
+                          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr auto', gap: '0.5rem', alignItems: 'center' }}>
+                            <select
+                              value={item.pricingMode || 'PRICE'}
+                              onChange={(e) => {
+                                const next = [...form.serviceRateCard];
+                                next[idx] = { ...next[idx], pricingMode: e.target.value };
+                                setForm({ ...form, serviceRateCard: next });
+                              }}
+                              style={{ ...inputStyle, fontSize: '0.78rem' }}
+                            >
+                              <option value="PRICE">Show Starting ₹</option>
+                              <option value="ENQUIRE">Enquire / Quote</option>
+                            </select>
+
+                            <input
+                              type="number"
+                              min="0"
+                              disabled={item.pricingMode === 'ENQUIRE'}
+                              placeholder="Starting ₹"
+                              value={item.pricingMode === 'ENQUIRE' ? '' : (item.startingPriceInr ?? '')}
+                              onChange={(e) => {
+                                const next = [...form.serviceRateCard];
+                                next[idx] = { ...next[idx], startingPriceInr: e.target.value === '' ? null : Number(e.target.value) };
+                                setForm({ ...form, serviceRateCard: next });
+                              }}
+                              style={{ ...inputStyle, fontSize: '0.78rem', opacity: item.pricingMode === 'ENQUIRE' ? 0.45 : 1 }}
+                            />
+
+                            <input
+                              type="text"
+                              placeholder="Duration (45 mins)"
+                              value={item.durationText || ''}
+                              onChange={(e) => {
+                                const next = [...form.serviceRateCard];
+                                next[idx] = { ...next[idx], durationText: e.target.value };
+                                setForm({ ...form, serviceRateCard: next });
+                              }}
+                              style={{ ...inputStyle, fontSize: '0.78rem' }}
+                            />
+
+                            <label style={{ display: 'inline-flex', alignItems: 'center', gap: '0.3rem', fontSize: '0.74rem', fontWeight: 700, color: '#fbbf24', cursor: 'pointer', whiteSpace: 'nowrap' }}>
+                              <input
+                                type="checkbox"
+                                checked={Boolean(item.popular)}
+                                onChange={(e) => {
+                                  const next = [...form.serviceRateCard];
+                                  next[idx] = { ...next[idx], popular: e.target.checked };
+                                  setForm({ ...form, serviceRateCard: next });
+                                }}
+                              />
+                              Popular
+                            </label>
+                          </div>
+                        </div>
+                      ))}
                     </div>
                   </>
                 )}

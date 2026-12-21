@@ -181,7 +181,11 @@ exports.getBusinesses = async (req, res) => {
         hasLiveTracking: liveTrackingActive,
         liveTrackingPlan: activeSub?.liveTrackingPlan || null,
         liveTrackingExpiresAt: activeSub?.liveTrackingExpiresAt || null,
-        avgResponseMinutes: b.avgResponseMinutes || 15,
+        isQuickServicePartner: Boolean(b.isQuickServicePartner),
+        quickServiceSlugs: Array.isArray(b.quickServiceSlugs) ? b.quickServiceSlugs : [],
+        inspectionFeeInr: b.inspectionFeeInr ?? null,
+        serviceLocalities: Array.isArray(b.serviceLocalities) ? b.serviceLocalities : [],
+        avgResponseMinutes: b.avgResponseMinutes || 30,
         isAvailableToday: b.isAvailableToday !== false
       };
     });
@@ -190,6 +194,60 @@ exports.getBusinesses = async (req, res) => {
   } catch (error) {
     console.error('Fetch businesses detailed error:', error?.message || error, error?.stack);
     res.status(500).json({ error: 'Failed to fetch business directory.', details: error?.message || String(error) });
+  }
+};
+
+// 4a-qs. Configure Business as Verified Instant Quick Service Partner
+exports.updateBusinessQuickServicePartner = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const {
+      isQuickServicePartner,
+      quickServiceSlugs,
+      avgResponseMinutes,
+      inspectionFeeInr,
+      isAvailableToday,
+      serviceLocalities
+    } = req.body;
+
+    const existing = await prisma.businessGroup.findUnique({ where: { id } });
+    if (!existing) {
+      return res.status(404).json({ error: 'Business profile not found.' });
+    }
+
+    const cleanSlugs = Array.isArray(quickServiceSlugs)
+      ? quickServiceSlugs.map((s) => String(s).trim().toLowerCase()).filter(Boolean)
+      : (existing.quickServiceSlugs || []);
+
+    const cleanLocalities = Array.isArray(serviceLocalities)
+      ? serviceLocalities.map((s) => String(s).trim()).filter(Boolean)
+      : (existing.serviceLocalities || []);
+
+    const updated = await prisma.businessGroup.update({
+      where: { id },
+      data: {
+        isQuickServicePartner: Boolean(isQuickServicePartner),
+        quickServiceSlugs: Boolean(isQuickServicePartner) ? cleanSlugs : [],
+        avgResponseMinutes: avgResponseMinutes !== undefined && avgResponseMinutes !== '' ? Number(avgResponseMinutes) : (existing.avgResponseMinutes || 30),
+        inspectionFeeInr:
+          inspectionFeeInr !== undefined
+            ? (inspectionFeeInr === '' || inspectionFeeInr === null ? null : Number(inspectionFeeInr))
+            : existing.inspectionFeeInr,
+        isAvailableToday: isAvailableToday !== undefined ? Boolean(isAvailableToday) : existing.isAvailableToday,
+        serviceLocalities: cleanLocalities
+      }
+    });
+
+    return res.json({
+      status: 'success',
+      message: updated.isQuickServicePartner
+        ? `${updated.name} is now an approved Quick Service Partner (${updated.quickServiceSlugs.length} service${updated.quickServiceSlugs.length === 1 ? '' : 's'}).`
+        : `${updated.name} removed from Quick Service Partners.`,
+      business: updated
+    });
+  } catch (error) {
+    console.error('Update Quick Service Partner error:', error);
+    return res.status(500).json({ error: 'Failed to update Quick Service Partner settings.' });
   }
 };
 
