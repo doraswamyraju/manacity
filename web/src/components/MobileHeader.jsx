@@ -177,10 +177,11 @@ export default function MobileHeader({ user, selectedCity = 'tirupati', onCityCh
 
           {user ? (
             <div
-              onClick={() => navigate('/dashboard')}
-              style={{ width: '32px', height: '32px', borderRadius: '50%', backgroundColor: '#2563eb', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 800, cursor: 'pointer', overflow: 'hidden' }}
+              onClick={() => navigate(user.role === 'SUPER_ADMIN' ? '/admin' : '/dashboard')}
+              title={user.role === 'SUPER_ADMIN' ? 'Open Super Admin Console' : 'Open Dashboard'}
+              style={{ width: '32px', height: '32px', borderRadius: '50%', backgroundColor: user.role === 'SUPER_ADMIN' ? '#4f46e5' : '#2563eb', color: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 800, cursor: 'pointer', overflow: 'hidden' }}
             >
-              {user.avatar ? <img src={user.avatar} alt="Profile" style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : <User size={16} />}
+              {user.avatar || user.profilePicture ? <img src={user.avatar || user.profilePicture} alt="Profile" style={{ width: '100%', height: '100%', objectFit: 'cover' }} /> : <User size={16} />}
             </div>
           ) : (
             <button onClick={() => navigate('/login')} style={{ padding: '0.35rem 0.85rem', fontSize: '0.78rem', background: '#2563eb', color: '#fff', border: 'none', fontWeight: 800, borderRadius: '16px', cursor: 'pointer' }}>
