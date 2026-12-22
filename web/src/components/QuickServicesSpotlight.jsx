@@ -517,7 +517,7 @@ export default function QuickServicesSpotlight({
               return (
                 <a
                   key={`${svc.slug}-${idx}`}
-                  href={`/${selectedCity}/${svc.slug}`}
+                  href={`/${selectedCity}/quick/${svc.slug}`}
                   onClick={(e) => {
                     e.preventDefault();
                     if (onSelectService) onSelectService(svc);

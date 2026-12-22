@@ -21,6 +21,7 @@ import PublicReviewLanding from './pages/PublicReviewLanding';
 import ReviewPosterPrint from './pages/ReviewPosterPrint';
 import PublicBusinessWebsite from './pages/PublicBusinessWebsite';
 import ServiceDetailsPage from './pages/ServiceDetailsPage';
+import QuickServiceLandingPage from './pages/QuickServiceLandingPage';
 import LiveTrackBookingPage from './pages/LiveTrackBookingPage';
 import TechnicianTrackPage from './pages/TechnicianTrackPage';
 import SuperAdminDashboardLayout from './superadmin/SuperAdminDashboardLayout';
@@ -167,6 +168,8 @@ function App() {
       {/* Public Aggregator Directory & Storefront Routes */}
       <Route path="/" element={isSubdomain ? <PublicBusinessWebsite /> : <Home onNavigateToLogin={() => navigate('/login')} onNavigateToRegister={() => navigate('/register')} user={user} />} />
       <Route path="/:city" element={<Home onNavigateToLogin={() => navigate('/login')} onNavigateToRegister={() => navigate('/register')} user={user} />} />
+      <Route path="/:city/quick/:slug" element={<QuickServiceLandingPage user={user} />} />
+      <Route path="/quick/:slug" element={<QuickServiceLandingPage user={user} />} />
       <Route path="/:city/service/:slug" element={<ServiceDetailsPage user={user} />} />
       <Route path="/service/:slug" element={<ServiceDetailsPage user={user} />} />
       <Route path="/:city/:category" element={<Home onNavigateToLogin={() => navigate('/login')} onNavigateToRegister={() => navigate('/register')} user={user} />} />

@@ -825,7 +825,7 @@ export default function Home({
           services={quickServices}
           selectedCity={selectedCity}
           selectedCategory={selectedCategory}
-          onSelectService={(svc) => handleSelectCategory(svc.filterValue, svc.slug, true)}
+          onSelectService={(svc) => navigate(`/${selectedCity}/quick/${svc.slug}`)}
           onBookInstant={(svc) => {
             setQuickBookingTarget({ service: svc, business: null });
           }}
