@@ -620,8 +620,24 @@ exports.renderPublicWebsite = async (req, res) => {
           isPublished: true,
           sections: {
             create: [
-              { type: 'HERO', enabled: true, displayOrder: 0, title: `Welcome to ${bg.name}`, subtitle: bg.description || `Official Google Business profile for ${bg.name}.` },
-              { type: 'ABOUT', enabled: true, displayOrder: 1, title: 'About Us', subtitle: bg.description || `Trusted local provider in ${bg.city || 'Tirupati'}.` },
+              {
+                type: 'HERO',
+                enabled: true,
+                displayOrder: 0,
+                settings: {
+                  title: `Welcome to ${bg.name}`,
+                  subtitle: bg.description || `Official business profile for ${bg.name} in ${bg.city || 'Tirupati'}.`
+                }
+              },
+              {
+                type: 'ABOUT',
+                enabled: true,
+                displayOrder: 1,
+                settings: {
+                  title: 'About Us',
+                  subtitle: bg.description || `Trusted local provider in ${bg.city || 'Tirupati'}.`
+                }
+              },
               { type: 'SERVICES', enabled: true, displayOrder: 2, settings: {} },
               { type: 'PRODUCTS', enabled: true, displayOrder: 3, settings: {} },
               { type: 'REVIEWS', enabled: true, displayOrder: 4, settings: {} },
