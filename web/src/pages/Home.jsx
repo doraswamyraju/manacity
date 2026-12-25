@@ -144,7 +144,7 @@ export default function Home({
       slug: 'education',
       filterValue: 'Education',
       subtitle: 'Schools & Institutes',
-      image: 'https://images.unsplash.com/photo-1523050854058-8df90110c9f1?w=320&auto=format&fit=crop&q=80',
+      image: 'https://images.unsplash.com/photo-1524178232363-1fb2b075b655?w=400&auto=format&fit=crop&q=80',
       accent: '#d97706'
     },
     {

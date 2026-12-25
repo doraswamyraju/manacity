@@ -304,7 +304,7 @@ const DEFAULT_CATEGORIES = [
     subtitle: 'Schools & Institutes',
     description: 'Schools, coaching centers, competitive exam academies, and skill institutes.',
     subcategories: ['Coaching Centers', 'Spoken English', 'IT Training', 'Schools & Colleges'],
-    thumbnailUrl: 'https://images.unsplash.com/photo-1523050854058-8df90110c9f1?w=400&auto=format&fit=crop&q=80',
+    thumbnailUrl: 'https://images.unsplash.com/photo-1524178232363-1fb2b075b655?w=400&auto=format&fit=crop&q=80',
     accentColor: '#d97706',
     city: 'tirupati',
     sortOrder: 10,
@@ -928,6 +928,17 @@ exports.seedDefaultCategories = async () => {
         });
         seededCount++;
       }
+    } else {
+      // Auto-repair known 404 Unsplash thumbnail on Education category if still set
+      await prisma.category.updateMany({
+        where: {
+          slug: 'education',
+          thumbnailUrl: { contains: 'photo-1523050854058-8df90110c9f1' }
+        },
+        data: {
+          thumbnailUrl: 'https://images.unsplash.com/photo-1524178232363-1fb2b075b655?w=400&auto=format&fit=crop&q=80'
+        }
+      });
     }
 
     if (quickCount === 0) {
