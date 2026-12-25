@@ -364,12 +364,30 @@ exports.importGooglePlaces = async (req, res) => {
       }
     }
 
+    const isSuperAdminRequester = req.user?.role === 'SUPER_ADMIN';
+
     if (existingGroup) {
+      const keepExistingLive =
+        isSuperAdminRequester ||
+        (existingGroup.status === 'LIVE' &&
+          existingGroup.approvalStatus === 'APPROVED' &&
+          existingGroup.paymentMode === 'WAIVED');
+
+      const pendingPatch = keepExistingLive
+        ? {}
+        : {
+            status: 'PENDING_APPROVAL',
+            approvalStatus: 'PENDING_APPROVAL',
+            isVerified: false,
+            paymentMode: existingGroup.paymentMode || 'REQUIRED'
+          };
+
       try {
         businessGroup = await prisma.businessGroup.update({
           where: { id: existingGroup.id },
           data: {
             name: fetchedData.name,
+            category: fetchedData.category || existingGroup.category,
             description: descString,
             mobileNumber: fetchedData.phone || existingGroup.mobileNumber || '',
             whatsAppNumber: fetchedData.phone || existingGroup.whatsAppNumber || '',
@@ -380,8 +398,7 @@ exports.importGooglePlaces = async (req, res) => {
             googlePlaceId: resolvedPlaceId || existingGroup.googlePlaceId,
             googleRating: fetchedData.rating || existingGroup.googleRating,
             googleReviewCount: fetchedData.reviewCount || existingGroup.googleReviewCount,
-            isSetupComplete: true,
-            setupStep: 6
+            ...pendingPatch
           }
         });
       } catch (updateErr) {
@@ -389,6 +406,7 @@ exports.importGooglePlaces = async (req, res) => {
           where: { id: existingGroup.id },
           data: {
             name: fetchedData.name,
+            category: fetchedData.category || existingGroup.category,
             description: descString,
             mobileNumber: fetchedData.phone || existingGroup.mobileNumber || '',
             whatsAppNumber: fetchedData.phone || existingGroup.whatsAppNumber || '',
@@ -397,17 +415,21 @@ exports.importGooglePlaces = async (req, res) => {
             city: safeCity || existingGroup.city,
             googleReviewUrl: computedReviewUrl || existingGroup.googleReviewUrl,
             googlePlaceId: resolvedPlaceId || existingGroup.googlePlaceId,
-            isSetupComplete: true,
-            setupStep: 6
+            ...pendingPatch
           }
         });
       }
     } else {
-      // Create brand NEW business group for owner
+      // Create brand NEW business group for owner (held in PENDING_APPROVAL until payment + Super Admin approval)
+      const initialApprovalFields = isSuperAdminRequester
+        ? { status: 'LIVE', approvalStatus: 'APPROVED', isVerified: true }
+        : { status: 'PENDING_APPROVAL', approvalStatus: 'PENDING_APPROVAL', isVerified: false, paymentMode: 'REQUIRED', sourceType: 'ORGANIC' };
+
       try {
           businessGroup = await prisma.businessGroup.create({
             data: {
               name: fetchedData.name,
+              category: fetchedData.category || 'General Business',
               ownerId: ownerId,
               description: descString,
               mobileNumber: fetchedData.phone || '',
@@ -419,8 +441,7 @@ exports.importGooglePlaces = async (req, res) => {
               googlePlaceId: resolvedPlaceId || null,
               googleRating: fetchedData.rating !== null && fetchedData.rating !== undefined ? fetchedData.rating : null,
               googleReviewCount: fetchedData.reviewCount !== null && fetchedData.reviewCount !== undefined ? fetchedData.reviewCount : null,
-              isSetupComplete: true,
-              setupStep: 6
+              ...initialApprovalFields
             }
           });
         } catch (createErr) {
@@ -428,6 +449,7 @@ exports.importGooglePlaces = async (req, res) => {
           businessGroup = await prisma.businessGroup.create({
             data: {
               name: fetchedData.name,
+              category: fetchedData.category || 'General Business',
               ownerId: ownerId,
               description: descString,
               mobileNumber: fetchedData.phone || '',
@@ -437,8 +459,7 @@ exports.importGooglePlaces = async (req, res) => {
               city: safeCity,
               googleReviewUrl: computedReviewUrl,
               googlePlaceId: resolvedPlaceId || null,
-              isSetupComplete: true,
-              setupStep: 6
+              ...initialApprovalFields
             }
           });
         }
@@ -614,32 +635,8 @@ exports.importGooglePlaces = async (req, res) => {
         }
       }
 
-      // Auto-provision LetsTrack tenant upon Google Places Import (strictly for allotted non-SuperAdmin owners)
-      if (!businessGroup.letsTrackApiKey) {
-        try {
-          const ownerUser = ownerId ? await prisma.user.findUnique({ where: { id: ownerId } }) : null;
-          const ltRes = await provisionLetsTrackTenant({
-            businessGroupId: businessGroup.id,
-            businessGroup,
-            ownerUser,
-            businessName: businessGroup.name,
-            domain: `https://manacity.in/site/${uniqueSlug}`,
-            ownerName: ownerUser?.name || businessGroup.name,
-            ownerEmail: ownerUser?.email || businessGroup.email
-          });
-          if (ltRes && ltRes.apiKey) {
-            businessGroup = await prisma.businessGroup.update({
-              where: { id: businessGroup.id },
-              data: {
-                letsTrackApiKey: ltRes.apiKey,
-                letsTrackTenantId: ltRes.tenantId
-              }
-            });
-          }
-        } catch (ltErr) {
-          console.error('LetsTrack Google Places import provisioning error:', ltErr);
-        }
-      }
+      // LetsTrack tenant is NOT auto-provisioned during Google Places import.
+      // It is provisioned strictly upon Super Admin approval when PRO_LETSTRACK (₹6,000 + ₹499/mo) is active.
     }
 
     return res.status(200).json({

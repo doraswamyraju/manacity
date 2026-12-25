@@ -252,7 +252,15 @@ exports.getOnboardingState = async (req, res) => {
     // Auto-create business group ONLY if missing and user is NOT SUPER_ADMIN
     if (!businessGroup && req.user.role !== 'SUPER_ADMIN') {
       businessGroup = await prisma.businessGroup.create({
-        data: { name: `${req.user.name}'s Business`, ownerId },
+        data: {
+          name: `${req.user.name}'s Business`,
+          ownerId,
+          status: 'PENDING_APPROVAL',
+          approvalStatus: 'PENDING_APPROVAL',
+          isVerified: false,
+          paymentMode: 'REQUIRED',
+          sourceType: 'ORGANIC'
+        },
         include: {
           documents: true,
           services: true,
@@ -317,7 +325,15 @@ exports.saveOnboardingStep = async (req, res) => {
 
     if (!businessGroup) {
       businessGroup = await prisma.businessGroup.create({
-        data: { name: data.name || `${req.user.name}'s Business`, ownerId }
+        data: {
+          name: data.name || `${req.user.name}'s Business`,
+          ownerId,
+          status: 'PENDING_APPROVAL',
+          approvalStatus: 'PENDING_APPROVAL',
+          isVerified: false,
+          paymentMode: 'REQUIRED',
+          sourceType: 'ORGANIC'
+        }
       });
     }
 
@@ -543,9 +559,21 @@ exports.completeOnboarding = async (req, res) => {
       return res.status(404).json({ error: 'Business profile not found.' });
     }
 
-    // Keep self-submitted profiles in PENDING_APPROVAL until Super Admin clicks "Approve & Go Live"
+    // Keep self-submitted profiles in PENDING_APPROVAL until Super Admin explicitly approves & activates
+    const activePaidSub = await prisma.subscription.findFirst({
+      where: {
+        businessGroupId: businessGroup.id,
+        status: 'ACTIVE',
+        tier: { not: 'FREE' }
+      }
+    }).catch(() => null);
+
+    const isSuperAdminOwner = ownerUser?.role === 'SUPER_ADMIN';
     const isAlreadyLiveApproved =
-      businessGroup.status === 'LIVE' && businessGroup.approvalStatus === 'APPROVED';
+      isSuperAdminOwner ||
+      (businessGroup.status === 'LIVE' &&
+        businessGroup.approvalStatus === 'APPROVED' &&
+        (Boolean(activePaidSub) || businessGroup.paymentMode === 'WAIVED'));
 
     const updatedGroup = await prisma.businessGroup.update({
       where: { id: businessGroup.id },
@@ -553,7 +581,8 @@ exports.completeOnboarding = async (req, res) => {
         isSetupComplete: true,
         setupStep: 6,
         status: isAlreadyLiveApproved ? 'LIVE' : 'PENDING_APPROVAL',
-        approvalStatus: isAlreadyLiveApproved ? 'APPROVED' : 'PENDING_APPROVAL'
+        approvalStatus: isAlreadyLiveApproved ? 'APPROVED' : 'PENDING_APPROVAL',
+        isVerified: isAlreadyLiveApproved ? true : false
       }
     });
 

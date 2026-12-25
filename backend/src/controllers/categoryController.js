@@ -1126,7 +1126,9 @@ exports.getPublicCategoryBySlug = async (req, res) => {
         orderBy: { name: 'asc' }
       }),
       prisma.businessGroup.findMany({
-        where: { status: { not: 'DISABLED' } },
+        where: {
+          status: { notIn: ['DISABLED', 'PENDING_APPROVAL', 'REJECTED'] }
+        },
         include: {
           directoryListing: true,
           locations: true,
@@ -1147,6 +1149,7 @@ exports.getPublicCategoryBySlug = async (req, res) => {
     // For QUICK_SERVICE: prioritize explicitly vetted `isQuickServicePartner` businesses tagged with this slug!
     const matchingBgs = allActiveBgs.filter((bg) => {
       if ((bg.name || '').toLowerCase().includes('manacity test')) return false;
+      if (['PENDING_APPROVAL', 'REJECTED'].includes(bg.approvalStatus)) return false;
       const bgCity = (bg.city || bg.locations?.[0]?.city || 'tirupati').toLowerCase();
       if (cityStr !== 'all' && bgCity !== cityStr) return false;
 

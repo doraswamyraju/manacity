@@ -25,6 +25,7 @@ const formatNextMonthDate = (deferMonths = 1) => {
 
 function Billing({ onBack }) {
   const [subscription, setSubscription] = useState(null);
+  const [businessInfo, setBusinessInfo] = useState(null);
   const [plans, setPlans] = useState([]);
   const [transactions, setTransactions] = useState([]);
   const [razorpayReady, setRazorpayReady] = useState(false);
@@ -45,6 +46,7 @@ function Billing({ onBack }) {
       setRazorpayReady(Boolean(cfgRes.data?.razorpayConfigured));
       setRazorpayMode(cfgRes.data?.mode || 'TEST');
       setSubscription(histRes.data?.subscription || null);
+      setBusinessInfo(histRes.data?.businessGroup || null);
       setTransactions(histRes.data?.transactions || []);
     } catch (err) {
       setError('Could not load billing details.');
@@ -149,6 +151,39 @@ function Billing({ onBack }) {
           <CheckCircle2 size={18} /> {successMsg}
         </div>
       )}
+
+      {/* Pending Onboarding Payment / Super Admin Approval Banner */}
+      {businessInfo && (businessInfo.status === 'PENDING_APPROVAL' || businessInfo.approvalStatus === 'PENDING_APPROVAL') && (() => {
+        const hasPaid = businessInfo.paymentMode === 'PAID_PENDING_APPROVAL' || transactions.some((t) => t.status === 'PAID');
+        return (
+          <div
+            style={{
+              backgroundColor: hasPaid ? 'rgba(16, 185, 129, 0.12)' : 'rgba(245, 158, 11, 0.14)',
+              border: hasPaid ? '1.5px solid #10b981' : '1.5px solid #f59e0b',
+              borderRadius: '14px',
+              padding: '1.15rem 1.25rem',
+              marginBottom: '1.5rem',
+              display: 'flex',
+              alignItems: 'flex-start',
+              gap: '0.85rem'
+            }}
+          >
+            {hasPaid ? <CheckCircle2 size={22} color="#10b981" style={{ flexShrink: 0, marginTop: '2px' }} /> : <AlertCircle size={22} color="#d97706" style={{ flexShrink: 0, marginTop: '2px' }} />}
+            <div>
+              <div style={{ fontWeight: 900, fontSize: '1rem', color: hasPaid ? '#059669' : '#b45309', marginBottom: '0.25rem' }}>
+                {hasPaid
+                  ? `Payment Received — "${businessInfo.name}" is Awaiting Super Admin Approval`
+                  : `Final Step: Complete Payment to Submit "${businessInfo.name}" for Approval`}
+              </div>
+              <p style={{ margin: 0, fontSize: '0.86rem', color: 'var(--text-secondary)', lineHeight: 1.55 }}>
+                {hasPaid
+                  ? 'Your Razorpay AutoPay mandate is recorded. Your listing stays private until ManaCity Super Admin reviews and clicks "Approve & Go Live".'
+                  : 'Your business profile has been saved privately (not visible publicly yet). Select one of the 2 packages below and complete Razorpay AutoPay to send your listing to ManaCity Super Admin for approval.'}
+              </p>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Current Active Subscription & Mandate Summary */}
       <div

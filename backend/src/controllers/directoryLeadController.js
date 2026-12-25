@@ -63,9 +63,11 @@ exports.searchDirectoryListings = async (req, res) => {
     const { query, category } = req.query;
     const cityStr = (city || 'tirupati').toLowerCase();
 
-    // Query all LIVE BusinessGroups (exclude DISABLED and PENDING_APPROVAL awaiting Super Admin)
+    // Query all LIVE BusinessGroups (exclude DISABLED, PENDING_APPROVAL, REJECTED)
     const businessGroups = await prisma.businessGroup.findMany({
-      where: { status: { notIn: ['DISABLED', 'PENDING_APPROVAL'] } },
+      where: {
+        status: { notIn: ['DISABLED', 'PENDING_APPROVAL', 'REJECTED'] }
+      },
       include: {
         directoryListing: true,
         locations: true,
@@ -83,6 +85,7 @@ exports.searchDirectoryListings = async (req, res) => {
 
     let filteredGroups = businessGroups.filter(bg => {
       if (isTestAccount(bg.name)) return false;
+      if (['PENDING_APPROVAL', 'REJECTED'].includes(bg.approvalStatus)) return false;
       const bgCity = (bg.city || bg.locations?.[0]?.city || 'tirupati').toLowerCase();
       const matchCity = cityStr === 'all' || bgCity === cityStr;
 
@@ -442,7 +445,12 @@ exports.searchUnified = async (req, res) => {
       }
     });
 
-    listings = listings.filter(l => l.businessGroup && l.businessGroup.status !== 'DISABLED');
+    listings = listings.filter(
+      (l) =>
+        l.businessGroup &&
+        !['DISABLED', 'PENDING_APPROVAL', 'REJECTED'].includes(l.businessGroup.status) &&
+        !['PENDING_APPROVAL', 'REJECTED'].includes(l.businessGroup.approvalStatus)
+    );
     const matchingListings = listings.filter(l =>
       (l.businessGroup && l.businessGroup.name.toLowerCase().includes(q)) ||
       (l.category && l.category.toLowerCase().includes(q))
@@ -599,7 +607,14 @@ exports.getServiceDetails = async (req, res) => {
     rawVendors.forEach(({ bg, itemPrice, pricingMode }) => {
       const bgCity = (bg.city || 'tirupati').toLowerCase();
       const normName = (bg.name || '').toLowerCase().replace(/[^a-z0-9]+/g, '');
-      if (!seenBg.has(bg.id) && !seenName.has(normName) && bg.status !== 'DISABLED' && bgCity === cityStr && !isTestAccount(bg.name)) {
+      if (
+        !seenBg.has(bg.id) &&
+        !seenName.has(normName) &&
+        !['DISABLED', 'PENDING_APPROVAL', 'REJECTED'].includes(bg.status) &&
+        !['PENDING_APPROVAL', 'REJECTED'].includes(bg.approvalStatus) &&
+        bgCity === cityStr &&
+        !isTestAccount(bg.name)
+      ) {
         seenBg.add(bg.id);
         seenName.add(normName);
         const listing = bg.directoryListing;
@@ -635,7 +650,9 @@ exports.getServiceDetails = async (req, res) => {
     // Fallback: If no direct service link, return all active business groups strictly in this city
     if (vendors.length === 0) {
       const allBgs = await prisma.businessGroup.findMany({
-        where: { status: { notIn: ['DISABLED', 'PENDING_APPROVAL'] } },
+        where: {
+          status: { notIn: ['DISABLED', 'PENDING_APPROVAL', 'REJECTED'] }
+        },
         include: {
           directoryListing: true,
           locations: true,
@@ -645,7 +662,12 @@ exports.getServiceDetails = async (req, res) => {
           }
         }
       });
-      const cityBgs = allBgs.filter(bg => (bg.city || 'tirupati').toLowerCase() === cityStr && !isTestAccount(bg.name));
+      const cityBgs = allBgs.filter(
+        bg =>
+          !['PENDING_APPROVAL', 'REJECTED'].includes(bg.approvalStatus) &&
+          (bg.city || 'tirupati').toLowerCase() === cityStr &&
+          !isTestAccount(bg.name)
+      );
       cityBgs.forEach(bg => {
         const normName = (bg.name || '').toLowerCase().replace(/[^a-z0-9]+/g, '');
         if (!seenBg.has(bg.id) && !seenName.has(normName)) {
@@ -724,7 +746,9 @@ exports.searchSuggestions = async (req, res) => {
     const cityStr = (city || 'tirupati').toLowerCase();
 
     const allBgs = await prisma.businessGroup.findMany({
-      where: { status: { notIn: ['DISABLED', 'PENDING_APPROVAL'] } },
+      where: {
+        status: { notIn: ['DISABLED', 'PENDING_APPROVAL', 'REJECTED'] }
+      },
       include: { directoryListing: true, locations: true }
     });
 
@@ -732,6 +756,7 @@ exports.searchSuggestions = async (req, res) => {
 
     const matchingBgs = allBgs.filter(bg => {
       if (isTestAccount(bg.name)) return false;
+      if (['PENDING_APPROVAL', 'REJECTED'].includes(bg.approvalStatus)) return false;
       const bgCity = (bg.city || 'tirupati').toLowerCase();
       const matchCity = cityStr === 'all' || bgCity === cityStr;
       const matchQuery = bg.name.toLowerCase().includes(queryStr) ||

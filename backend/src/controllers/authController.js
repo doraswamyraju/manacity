@@ -62,6 +62,7 @@ exports.register = async (req, res) => {
           email: normalizedEmail,
           status: 'PENDING_APPROVAL',
           approvalStatus: 'PENDING_APPROVAL',
+          isVerified: false,
           paymentMode: 'REQUIRED',
           sourceType: 'ORGANIC'
         }
@@ -286,12 +287,18 @@ exports.googleAuth = async (req, res) => {
         if (requestedRole === 'BUSINESS_OWNER') {
           const businessGroup = await prisma.businessGroup.create({
             data: {
-              name: `${user.name}'s Businesses`,
-              ownerId: user.id
+              name: `${user.name}'s Business`,
+              ownerId: user.id,
+              email: email,
+              status: 'PENDING_APPROVAL',
+              approvalStatus: 'PENDING_APPROVAL',
+              isVerified: false,
+              paymentMode: 'REQUIRED',
+              sourceType: 'ORGANIC'
             }
           });
 
-          // Setup initial free subscription
+          // Setup initial pending subscription (activates after Razorpay AutoPay + Super Admin approval)
           await prisma.subscription.create({
             data: {
               businessGroupId: businessGroup.id,

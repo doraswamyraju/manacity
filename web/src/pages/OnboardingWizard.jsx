@@ -1263,7 +1263,7 @@ function StepCompletion({ summaryData, onComplete, onBack, onNavigateToStep }) {
 
       <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: '1rem' }}>
         <button className="btn btn-secondary" onClick={onBack}>Back</button>
-        <button className="btn btn-primary" onClick={onComplete}>Complete Onboarding</button>
+        <button className="btn btn-primary" onClick={onComplete}>Save &amp; Proceed to Payment →</button>
       </div>
     </div>
   );
@@ -1343,11 +1343,7 @@ export default function OnboardingWizard({ businessGroupId, onCompleteOnboarding
     setFormData(newFormData);
 
     if (updatedData && updatedData.isSetupComplete) {
-      if (directBusinessGroup) {
-        onCompleteOnboarding(directBusinessGroup, 'website-builder');
-      } else {
-        handleFinalSubmit();
-      }
+      await handleFinalSubmit();
       setSaving(false);
       return;
     }
@@ -1371,11 +1367,12 @@ export default function OnboardingWizard({ businessGroupId, onCompleteOnboarding
     try {
       const response = await axios.post('/api/business/complete-onboarding', { businessGroupId });
       if (response.data.status === 'success') {
-        if (response.data.requiresApproval) {
-          window.location.href = '/billing';
+        const bg = response.data.businessGroup;
+        if (response.data.requiresApproval || bg?.status === 'PENDING_APPROVAL' || bg?.approvalStatus === 'PENDING_APPROVAL') {
+          window.location.href = '/billing?onboarding=1';
           return;
         }
-        onCompleteOnboarding(response.data.businessGroup, 'website-builder');
+        onCompleteOnboarding(bg, 'website-builder');
       }
     } catch (err) {
       console.error('Failed to finalize onboarding:', err);

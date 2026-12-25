@@ -121,18 +121,22 @@ function App() {
     if (authenticatedUser.role === 'SUPER_ADMIN') {
       navigate('/admin');
     } else {
-      // Check if business profile is already created/setup to land directly on dashboard
+      // Route owner cleanly: incomplete setup -> /onboarding; completed but unpaid pending approval -> /billing; live/paid -> /dashboard
       axios.get('/api/business/onboarding-state')
         .then((res) => {
           const bg = res.data.businessGroup;
-          if (bg && (bg.isSetupComplete || (bg.setupStep && bg.setupStep >= 5) || (bg.locations && bg.locations.length > 0))) {
-            navigate('/dashboard');
-          } else {
+          if (!bg || !bg.isSetupComplete) {
             navigate('/onboarding');
+            return;
           }
+          if (bg.status === 'PENDING_APPROVAL' && bg.paymentMode === 'REQUIRED') {
+            navigate('/billing?onboarding=1');
+            return;
+          }
+          navigate('/dashboard');
         })
         .catch(() => {
-          navigate('/dashboard');
+          navigate('/onboarding');
         });
     }
   };
@@ -231,7 +235,26 @@ function App() {
         } 
       />
 
-      <Route path="/onboarding" element={user ? <OnboardingWizard onCompleteOnboarding={(updatedBg) => { setBusinessGroup(updatedBg); navigate('/dashboard'); }} onCancel={() => navigate('/dashboard')} /> : <Navigate to="/login" replace />} />
+      <Route
+        path="/onboarding"
+        element={
+          user ? (
+            <OnboardingWizard
+              onCompleteOnboarding={(updatedBg) => {
+                setBusinessGroup(updatedBg);
+                if (updatedBg?.status === 'PENDING_APPROVAL' || updatedBg?.approvalStatus === 'PENDING_APPROVAL') {
+                  navigate('/billing?onboarding=1');
+                } else {
+                  navigate('/dashboard');
+                }
+              }}
+              onCancel={() => navigate('/dashboard')}
+            />
+          ) : (
+            <Navigate to="/login" replace />
+          )
+        }
+      />
       <Route path="/locations" element={user ? <Locations onBack={() => navigate('/dashboard')} onNavigateToOnboarding={() => navigate('/onboarding')} /> : <Navigate to="/login" replace />} />
       <Route path="/billing" element={user ? <Billing onBack={() => navigate('/dashboard')} /> : <Navigate to="/login" replace />} />
       <Route path="/website-builder" element={user ? <WebsiteBuilder onBack={() => navigate('/dashboard')} /> : <Navigate to="/login" replace />} />

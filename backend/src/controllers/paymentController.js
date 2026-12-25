@@ -590,6 +590,18 @@ exports.getMyPaymentHistory = async (req, res) => {
 
     return res.json({
       status: 'success',
+      businessGroup: bg
+        ? {
+            id: bg.id,
+            name: bg.name,
+            status: bg.status,
+            approvalStatus: bg.approvalStatus,
+            paymentMode: bg.paymentMode,
+            selectedPlanKey: bg.selectedPlanKey,
+            hasLetsTrackAddon: Boolean(bg.hasLetsTrackAddon),
+            isVerified: Boolean(bg.isVerified)
+          }
+        : null,
       subscription: bg?.subscriptions?.[0] || null,
       transactions
     });

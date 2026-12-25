@@ -77,17 +77,32 @@ function AdminDashboardLayout({ user, businessGroup, onLogout, setView, onSwitch
   const [manacityStats, setManacityStats] = useState(null);
   const [loadingMetrics, setLoadingMetrics] = useState(true);
   const [activeSubscription, setActiveSubscription] = useState(null);
+  const [ownerBusiness, setOwnerBusiness] = useState(null);
+  const [ownerTransactions, setOwnerTransactions] = useState([]);
 
   const isProPlan = Boolean(
     user?.role === 'SUPER_ADMIN' ||
     (activeSubscription && activeSubscription.status === 'ACTIVE' && String(activeSubscription.tier || 'FREE').toUpperCase() !== 'FREE')
   );
 
+  const isPendingApproval = Boolean(
+    user?.role !== 'SUPER_ADMIN' &&
+    (ownerBusiness?.status === 'PENDING_APPROVAL' || ownerBusiness?.approvalStatus === 'PENDING_APPROVAL')
+  );
+  const hasPaidForPending = Boolean(
+    ownerBusiness?.paymentMode === 'PAID_PENDING_APPROVAL' ||
+    ownerTransactions.some((t) => t.status === 'PAID')
+  );
+
   useEffect(() => {
     fetchPerformanceMetrics();
     axios
       .get('/api/payments/my-history')
-      .then((res) => setActiveSubscription(res.data?.subscription || null))
+      .then((res) => {
+        setActiveSubscription(res.data?.subscription || null);
+        setOwnerBusiness(res.data?.businessGroup || null);
+        setOwnerTransactions(res.data?.transactions || []);
+      })
       .catch(() => {});
   }, []);
 
@@ -145,6 +160,52 @@ function AdminDashboardLayout({ user, businessGroup, onLogout, setView, onSwitch
 
         {/* 3. SPA Content View */}
         <main style={{ flex: 1, padding: '2rem', maxWidth: '1200px', width: '100%', margin: '0 auto' }}>
+
+          {isPendingApproval && activeTab !== 'billing' && (
+            <div style={{
+              backgroundColor: hasPaidForPending ? 'rgba(16, 185, 129, 0.12)' : 'rgba(245, 158, 11, 0.14)',
+              border: hasPaidForPending ? '1.5px solid #10b981' : '1.5px solid #f59e0b',
+              borderRadius: '14px',
+              padding: '1rem 1.25rem',
+              marginBottom: '1.5rem',
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              flexWrap: 'wrap',
+              gap: '1rem'
+            }}>
+              <div>
+                <div style={{ fontWeight: 900, fontSize: '0.96rem', color: hasPaidForPending ? '#10b981' : '#f59e0b' }}>
+                  {hasPaidForPending
+                    ? '⏳ Payment Received — Pending Super Admin Approval'
+                    : '💳 Action Required: Complete Package Payment to Go Live'}
+                </div>
+                <div style={{ fontSize: '0.84rem', color: isDark ? '#cbd5e1' : '#475569', marginTop: '0.2rem' }}>
+                  {hasPaidForPending
+                    ? 'Your business profile is hidden from public search until ManaCity Super Admin approves it.'
+                    : 'Your business profile is currently hidden from public search. Complete your AutoPay package payment so Super Admin can approve and publish it.'}
+                </div>
+              </div>
+              {!hasPaidForPending && (
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('billing')}
+                  style={{
+                    padding: '0.65rem 1.2rem',
+                    borderRadius: '10px',
+                    border: 'none',
+                    backgroundColor: '#f59e0b',
+                    color: '#0f172a',
+                    fontWeight: 900,
+                    fontSize: '0.84rem',
+                    cursor: 'pointer'
+                  }}
+                >
+                  Choose Package &amp; Pay Now →
+                </button>
+              )}
+            </div>
+          )}
           
           {/* OVERVIEW TAB WITH GOOGLE BUSINESS PROFILE PERFORMANCE API & MANACITY STATS */}
           {activeTab === 'overview' && (
@@ -449,10 +510,12 @@ function AdminDashboardLayout({ user, businessGroup, onLogout, setView, onSwitch
                 <Zap size={13} /> MANACITY PRO FEATURE
               </div>
               <h2 style={{ margin: '0 0 0.5rem', fontSize: '1.45rem', fontWeight: 900, color: isDark ? '#f8fafc' : '#0f172a' }}>
-                Upgrade to ManaCity Pro to Unlock This Module
+                {hasPaidForPending ? 'Awaiting Super Admin Approval' : 'Activate Your ManaCity Pro Package'}
               </h2>
               <p style={{ margin: '0 0 1.4rem', fontSize: '0.9rem', color: isDark ? '#94a3b8' : '#64748b', lineHeight: 1.6 }}>
-                Your current <strong>Free Profile</strong> includes basic directory visibility only. Upgrade to <strong>ManaCity Pro</strong> (₹2,999 one-time + ₹499/mo AutoPay starting next month) to unlock Click-to-Call, WhatsApp, Live Chat, Lead Management CRM, Website Builder, Reviews &amp; Quick Bookings.
+                {hasPaidForPending
+                  ? 'Your payment has been received. All business modules and your public listing will unlock automatically as soon as ManaCity Super Admin approves your profile.'
+                  : 'Complete your onboarding package — ManaCity Standard Pro (₹3,000 one-time + ₹499/mo AutoPay) or ManaCity Pro + LetsTrack (₹6,000 one-time + ₹499/mo AutoPay) — and get approved by Super Admin to unlock Click-to-Call, WhatsApp, Lead Management CRM, Website Builder, Reviews & Quick Bookings.'}
               </p>
               <button
                 type="button"
@@ -468,7 +531,7 @@ function AdminDashboardLayout({ user, businessGroup, onLogout, setView, onSwitch
                   cursor: 'pointer'
                 }}
               >
-                Upgrade to ManaCity Pro →
+                {hasPaidForPending ? 'View Payment & Approval Status →' : 'Proceed to Package Payment →'}
               </button>
             </div>
           ) : (
