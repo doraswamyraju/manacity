@@ -22,6 +22,7 @@ import ReviewPosterPrint from './pages/ReviewPosterPrint';
 import PublicBusinessWebsite from './pages/PublicBusinessWebsite';
 import ServiceDetailsPage from './pages/ServiceDetailsPage';
 import QuickServiceLandingPage from './pages/QuickServiceLandingPage';
+import ClaimPayPage from './pages/ClaimPayPage';
 import LiveTrackBookingPage from './pages/LiveTrackBookingPage';
 import TechnicianTrackPage from './pages/TechnicianTrackPage';
 import SuperAdminDashboardLayout from './superadmin/SuperAdminDashboardLayout';
@@ -72,6 +73,7 @@ function App() {
       location.pathname.startsWith('/site/') ||
       location.pathname.startsWith('/biz/') ||
       location.pathname.startsWith('/track/') ||
+      location.pathname.startsWith('/claim/') ||
       location.pathname === '/print-review-qr' ||
       location.pathname === '/privacy' ||
       location.pathname === '/terms' ||
@@ -176,9 +178,10 @@ function App() {
       <Route path="/biz/:slug" element={<PublicBusinessWebsite />} />
       <Route path="/site/:subdomain" element={<PublicBusinessWebsite />} />
 
-      {/* Public Quick Services Live Tracking Routes */}
+      {/* Public Quick Services Live Tracking & Paid Profile Claim Routes */}
       <Route path="/track/tech/:techToken" element={<TechnicianTrackPage />} />
       <Route path="/track/:bookingCode" element={<LiveTrackBookingPage />} />
+      <Route path="/claim/:slug" element={<ClaimPayPage />} />
 
 
       {/* Auth & Landing Routes */}

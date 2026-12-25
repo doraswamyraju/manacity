@@ -12,46 +12,49 @@ const {
 
 const prisma = new PrismaClient();
 
-const ALLOWED_PLAN_KEYS = ['FREE', 'PRO'];
+const ALLOWED_PLAN_KEYS = ['PRO_STANDARD', 'PRO_LETSTRACK'];
 
 const DEFAULT_AUTOPAY_PLANS = [
   {
-    planKey: 'FREE',
-    title: 'Free Profile',
-    description: 'Basic business profile listing only. Excludes click-to-call, WhatsApp, live chat, and lead management.',
-    purpose: 'FREE_PROFILE',
-    billingMode: 'ONE_TIME',
-    onboardingFeeInr: 0,
-    priceInr: 0,
-    deferFirstChargeMonths: 0,
-    totalBillingCycles: 1,
-    interval: 'LIFETIME',
-    features: [
-      'Basic Business Profile Listing on ManaCity Directory',
-      'Public Profile Page (manacity.in/site/<slug>)',
-      'Business Name, Address, Photos & Services Display',
-      'No Click-to-Call, WhatsApp, Live Chat, or Lead Management'
-    ],
-    isActive: true,
-    discountPercentage: 0
-  },
-  {
-    planKey: 'PRO',
-    title: 'ManaCity Pro',
-    description: 'One-time ₹2,999 onboarding + ₹499/month AutoPay starting next month. Includes all features except GMB & Meta management for now.',
-    purpose: 'PRO_SUBSCRIPTION',
+    planKey: 'PRO_STANDARD',
+    title: 'ManaCity Standard Pro',
+    description: '₹3,000 one-time onboarding + ₹499/month Razorpay AutoPay starting next month. Full platform access without LetsTrack integration.',
+    purpose: 'PRO_STANDARD',
     billingMode: 'AUTOPAY_MONTHLY',
-    onboardingFeeInr: 2999,
+    onboardingFeeInr: 3000,
     priceInr: 499,
     deferFirstChargeMonths: 1,
     totalBillingCycles: 60,
     interval: 'MONTHLY',
     features: [
+      'Verified Business Profile & Storefront (manacity.in/site/<slug>)',
       'Direct Click-to-Call & WhatsApp Contact Buttons',
-      'Live Customer Chat Widget (LetsTrack)',
-      'Complete Lead Management System (LMS) & Quote Enquiries',
+      'Full Lead Management CRM (LMS) & Quote Enquiries',
       'Smart Website Builder & Custom Pricing / Enquire Toggle',
-      'Quick Services Dispatch & Live GPS Tracking',
+      'Quick Services Dispatch & Live GPS Tracking Ready',
+      'Google Review QR Standee & Verified Business Badge',
+      '1st Month Included — ₹499/mo AutoPay Starts Same Date Next Month'
+    ],
+    isActive: true,
+    discountPercentage: 0
+  },
+  {
+    planKey: 'PRO_LETSTRACK',
+    title: 'ManaCity Pro + LetsTrack',
+    description: '₹6,000 one-time onboarding + ₹499/month Razorpay AutoPay starting next month. Includes full Standard Pro PLUS isolated LetsTrack live chat & visitor tracking.',
+    purpose: 'PRO_LETSTRACK',
+    billingMode: 'AUTOPAY_MONTHLY',
+    onboardingFeeInr: 6000,
+    priceInr: 499,
+    deferFirstChargeMonths: 1,
+    totalBillingCycles: 60,
+    interval: 'MONTHLY',
+    features: [
+      'Everything in ManaCity Standard Pro Included',
+      'Dedicated Isolated LetsTrack Live Chat Widget Integrated',
+      'Real-Time Website Visitor Alerts & Push Notifications',
+      'Direct Click-to-Call, WhatsApp, LMS CRM & Website Builder',
+      'Quick Services Dispatch & Live GPS Tracking Ready',
       'Google Review QR Standee & Verified Business Badge',
       '1st Month Included — ₹499/mo AutoPay Starts Same Date Next Month'
     ],
@@ -66,10 +69,9 @@ const generateInvoiceNumber = () => {
   return `MC-INV-${year}-${suffix}`;
 };
 
-// Seed ONLY the 2 canonical plans (FREE & PRO) and deactivate legacy plans
+// Seed ONLY the 2 canonical paid AutoPay plans (PRO_STANDARD & PRO_LETSTRACK) and deactivate legacy plans
 exports.seedDefaultPaymentPlans = async () => {
   try {
-    // Deactivate any legacy plans so only FREE & PRO are active
     await prisma.platformPlanPriceConfig.updateMany({
       where: { planKey: { notIn: ALLOWED_PLAN_KEYS } },
       data: { isActive: false }
@@ -81,22 +83,6 @@ exports.seedDefaultPaymentPlans = async () => {
       });
       if (!existing) {
         await prisma.platformPlanPriceConfig.create({ data: plan });
-      } else if (plan.planKey === 'FREE' && existing.purpose !== 'FREE_PROFILE') {
-        await prisma.platformPlanPriceConfig.update({
-          where: { planKey: 'FREE' },
-          data: {
-            title: plan.title,
-            description: plan.description,
-            purpose: plan.purpose,
-            billingMode: plan.billingMode,
-            onboardingFeeInr: 0,
-            priceInr: 0,
-            deferFirstChargeMonths: 0,
-            interval: 'LIFETIME',
-            features: plan.features,
-            isActive: true
-          }
-        });
       }
     }
   } catch (err) {
@@ -105,57 +91,61 @@ exports.seedDefaultPaymentPlans = async () => {
 };
 
 /**
- * Applies entitlement updates on BusinessGroup/Subscription after a verified payment or AutoPay auth.
+ * Records verified payment & Razorpay AutoPay mandate on Subscription/BusinessGroup.
+ * STRICT GOVERNANCE:
+ * - For self-signup / profile claims / unapproved businesses, NEVER auto-publishes LIVE!
+ * - Routes business into Super Admin's `PENDING_APPROVAL` queue (`paymentMode: PAID_PENDING_APPROVAL`)
+ *   so Super Admin reviews and clicks "Approve & Go Live".
+ * - For already-APPROVED & LIVE businesses upgrading their plan (or manual admin override), activates immediately.
  */
-async function fulfillVerifiedTransaction(tx) {
+async function fulfillVerifiedTransaction(tx, { bypassApprovalGate = false } = {}) {
   if (!tx.businessGroupId) return;
 
   const bgId = tx.businessGroupId;
+  const bg = await prisma.businessGroup.findUnique({ where: { id: bgId } });
+  if (!bg) return;
+
   const existingSub = await prisma.subscription.findFirst({
     where: { businessGroupId: bgId },
     orderBy: { createdAt: 'desc' }
   });
 
   const nextBill = tx.firstRecurringAt ? new Date(tx.firstRecurringAt) : addMonthsSameDay(new Date(), 1);
+  const keyUpper = String(tx.planKey || '').toUpperCase();
+  const purposeUpper = String(tx.purpose || '').toUpperCase();
+  const includesLetsTrack = keyUpper === 'PRO_LETSTRACK';
+
+  const requiresSuperAdminApproval =
+    !bypassApprovalGate &&
+    (
+      purposeUpper === 'PROFILE_CLAIM' ||
+      purposeUpper === 'BUSINESS_ONBOARDING' ||
+      bg.isAllotted === false ||
+      bg.status !== 'LIVE' ||
+      bg.approvalStatus !== 'APPROVED'
+    );
+
   const subPatch = {
-    status: 'ACTIVE',
+    tier: 'PREMIUM',
+    status: requiresSuperAdminApproval ? 'TRIAL' : 'ACTIVE',
     expiresAt: nextBill,
     nextBillingAt: tx.billingMode === 'AUTOPAY_MONTHLY' ? nextBill : null,
     onboardingFeePaid: Number(tx.onboardingFeeInr) || Number(tx.amountPaidInr) || 0,
-    monthlyAmountInr: Number(tx.monthlyAmountInr) || 0
+    monthlyAmountInr: Number(tx.monthlyAmountInr) || 499,
+    locationLimit: 10,
+    websiteLimit: 5,
+    hasAdvancedBuilder: true,
+    advancedBuilderPlan: includesLetsTrack ? 'PRO_LETSTRACK_AUTOPAY' : 'PRO_STANDARD_AUTOPAY',
+    hasLiveTracking: true,
+    liveTrackingPlan: 'MONTHLY',
+    liveTrackingExpiresAt: nextBill,
+    hasLetsTrack: includesLetsTrack
   };
 
   if (tx.razorpaySubscriptionId) {
     subPatch.razorpaySubscriptionId = tx.razorpaySubscriptionId;
     subPatch.razorpayPlanId = tx.razorpayPlanId || null;
     subPatch.autopayStatus = 'AUTHENTICATED';
-  }
-
-  const keyUpper = String(tx.planKey || '').toUpperCase();
-  const purposeUpper = String(tx.purpose || '').toUpperCase();
-
-  if (keyUpper === 'PRO' || purposeUpper === 'PRO_SUBSCRIPTION' || keyUpper.includes('PRO')) {
-    // ManaCity Pro unlocks all platform features except GMB & Meta management
-    subPatch.tier = 'PREMIUM';
-    subPatch.locationLimit = 10;
-    subPatch.websiteLimit = 5;
-    subPatch.hasAdvancedBuilder = true;
-    subPatch.advancedBuilderPlan = 'PRO_AUTOPAY';
-    subPatch.hasLiveTracking = true;
-    subPatch.liveTrackingPlan = 'MONTHLY';
-    subPatch.liveTrackingExpiresAt = nextBill;
-  } else if (purposeUpper === 'LIVE_TRACKING_ADDON' || keyUpper.includes('LIVE_TRACKING')) {
-    subPatch.hasLiveTracking = true;
-    subPatch.liveTrackingPlan = 'MONTHLY';
-    subPatch.liveTrackingExpiresAt = addMonthsSameDay(new Date(), 1);
-  } else if (purposeUpper === 'BUSINESS_ONBOARDING' || purposeUpper === 'PROFILE_CLAIM') {
-    subPatch.tier = 'PREMIUM';
-    subPatch.locationLimit = 10;
-    subPatch.websiteLimit = 5;
-    subPatch.hasAdvancedBuilder = true;
-    subPatch.hasLiveTracking = true;
-    subPatch.liveTrackingPlan = 'MONTHLY';
-    subPatch.liveTrackingExpiresAt = nextBill;
   }
 
   if (existingSub) {
@@ -167,14 +157,31 @@ async function fulfillVerifiedTransaction(tx) {
     await prisma.subscription.create({
       data: {
         businessGroupId: bgId,
-        tier: subPatch.tier || 'STARTER',
-        status: 'ACTIVE',
-        locationLimit: subPatch.locationLimit || 3,
-        websiteLimit: subPatch.websiteLimit || 2,
         ...subPatch
       }
     });
   }
+
+  // Update BusinessGroup approval/payment state cleanly
+  await prisma.businessGroup.update({
+    where: { id: bgId },
+    data: requiresSuperAdminApproval
+      ? {
+          status: bg.isAllotted === false ? bg.status : 'PENDING_APPROVAL',
+          approvalStatus: 'PENDING_APPROVAL',
+          claimStatus: bg.isAllotted === false ? 'CLAIM_PENDING' : bg.claimStatus,
+          selectedPlanKey: tx.planKey,
+          paymentMode: 'PAID_PENDING_APPROVAL',
+          hasLetsTrackAddon: includesLetsTrack
+        }
+      : {
+          status: 'LIVE',
+          approvalStatus: 'APPROVED',
+          selectedPlanKey: tx.planKey,
+          paymentMode: bypassApprovalGate ? 'BYPASSED' : 'PAID_APPROVED',
+          hasLetsTrackAddon: includesLetsTrack
+        }
+  });
 }
 
 // 1. PUBLIC: Fetch Razorpay Public Config & Active Packages (ONLY Free & Pro)
@@ -670,7 +677,7 @@ exports.recordManualPayment = async (req, res) => {
       }
     });
 
-    await fulfillVerifiedTransaction(tx);
+    await fulfillVerifiedTransaction(tx, { bypassApprovalGate: true });
 
     return res.status(201).json({
       status: 'success',
@@ -680,5 +687,105 @@ exports.recordManualPayment = async (req, res) => {
   } catch (error) {
     console.error('Record manual payment error:', error);
     return res.status(500).json({ error: 'Failed to record manual payment.' });
+  }
+};
+
+// 8. SUPER ADMIN: Generate Shareable Branded Claim Link + Direct Razorpay AutoPay Short Link (`rzp.io`)
+exports.generateAdminPaymentLink = async (req, res) => {
+  try {
+    const { businessGroupId, planKey = 'PRO_STANDARD' } = req.body;
+    if (!businessGroupId) {
+      return res.status(400).json({ error: 'businessGroupId is required.' });
+    }
+
+    const bg = await prisma.businessGroup.findUnique({
+      where: { id: businessGroupId },
+      include: { directoryListing: true }
+    });
+    if (!bg) {
+      return res.status(404).json({ error: 'Business profile not found.' });
+    }
+
+    await exports.seedDefaultPaymentPlans();
+    const planConfig = await prisma.platformPlanPriceConfig.findUnique({ where: { planKey } });
+    if (!planConfig) {
+      return res.status(404).json({ error: `Package "${planKey}" not found.` });
+    }
+
+    const slug = bg.directoryListing?.slug || bg.subdomain || bg.id;
+    const brandedClaimUrl = `https://manacity.in/claim/${slug}?plan=${encodeURIComponent(planKey)}`;
+
+    let razorpayShortUrl = null;
+    let razorpaySubscriptionId = null;
+    let firstRecurringAt = addMonthsSameDay(new Date(), planConfig.deferFirstChargeMonths ?? 1);
+    let razorpayError = null;
+
+    const cfg = getRazorpayConfig();
+    if (cfg.configured) {
+      try {
+        const result = await createAutoPaySubscription({
+          planConfig,
+          businessGroup: bg,
+          user: req.user,
+          purpose: bg.isAllotted === false ? 'PROFILE_CLAIM' : 'BUSINESS_ONBOARDING',
+          extraNotes: { generatedBySuperAdmin: 'true' }
+        });
+        razorpayShortUrl = result.rzSubscription?.short_url || null;
+        razorpaySubscriptionId = result.rzSubscription?.id || null;
+        firstRecurringAt = result.firstRecurringAt;
+
+        await prisma.paymentTransaction.create({
+          data: {
+            businessGroupId: bg.id,
+            userId: req.user.id,
+            purpose: bg.isAllotted === false ? 'PROFILE_CLAIM' : 'BUSINESS_ONBOARDING',
+            planKey: planConfig.planKey,
+            planTitle: planConfig.title,
+            billingMode: 'AUTOPAY_MONTHLY',
+            onboardingFeeInr: result.onboardingFeeInr,
+            monthlyAmountInr: result.monthlyAmountInr,
+            amountPaidInr: 0,
+            currency: 'INR',
+            razorpaySubscriptionId,
+            razorpayPlanId: result.razorpayPlanId,
+            firstRecurringAt,
+            status: 'CREATED',
+            customerName: bg.name,
+            customerEmail: bg.email || null,
+            customerPhone: bg.mobileNumber || null,
+            notes: 'Shareable AutoPay Link generated by Super Admin',
+            metadata: { shortUrl: razorpayShortUrl, brandedClaimUrl }
+          }
+        });
+      } catch (rzErr) {
+        razorpayError = rzErr?.error?.description || rzErr?.message || 'Razorpay short link could not be generated';
+      }
+    }
+
+    const firstDateStr = firstRecurringAt.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+    const whatsappMessage =
+      `Hi ${bg.name} Team! Your business profile is ready on ManaCity.\n\n` +
+      `Selected Package: ${planConfig.title}\n` +
+      `• One-Time Onboarding: ₹${Number(planConfig.onboardingFeeInr || 0).toLocaleString('en-IN')} (Pay today)\n` +
+      `• Monthly AutoPay: ₹${Number(planConfig.priceInr || 0).toLocaleString('en-IN')}/month (starts ${firstDateStr})\n\n` +
+      `Preview & Claim Profile: ${brandedClaimUrl}` +
+      (razorpayShortUrl ? `\nDirect Razorpay AutoPay Link: ${razorpayShortUrl}` : '');
+
+    return res.json({
+      status: 'success',
+      businessName: bg.name,
+      planTitle: planConfig.title,
+      onboardingFeeInr: planConfig.onboardingFeeInr,
+      monthlyAmountInr: planConfig.priceInr,
+      firstRecurringAt: firstRecurringAt.toISOString(),
+      brandedClaimUrl,
+      razorpayShortUrl,
+      razorpaySubscriptionId,
+      razorpayError,
+      whatsappMessage
+    });
+  } catch (error) {
+    console.error('Generate admin payment link error:', error);
+    return res.status(500).json({ error: 'Failed to generate payment link.' });
   }
 };

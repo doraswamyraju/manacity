@@ -15,14 +15,16 @@ const generateToken = (userId) => {
 // 1. Email/Password Registration
 exports.register = async (req, res) => {
   try {
-    const { email, password, name, phone } = req.body;
+    const { email, password, name, phone, businessName, city } = req.body;
 
     if (!email || !password || !name) {
       return res.status(400).json({ error: 'All fields (email, password, name) are required.' });
     }
 
+    const normalizedEmail = String(email).trim().toLowerCase();
+
     // Check if user exists
-    const existingUser = await prisma.user.findUnique({ where: { email } });
+    const existingUser = await prisma.user.findUnique({ where: { email: normalizedEmail } });
     if (existingUser) {
       return res.status(400).json({ error: 'Email already registered.' });
     }
@@ -36,24 +38,36 @@ exports.register = async (req, res) => {
 
     const user = await prisma.user.create({
       data: {
-        email,
+        email: normalizedEmail,
         passwordHash,
-        name,
-        phone: phone || null,
+        name: name.trim(),
+        phone: phone ? String(phone).trim() : null,
         role: requestedRole
       }
     });
 
     // Only create default BusinessGroup & Subscription if role is BUSINESS_OWNER
     if (requestedRole === 'BUSINESS_OWNER') {
+      const cleanBizName = (businessName && businessName.trim()) ? businessName.trim() : name.trim();
+      const cleanCity = (city && city.trim()) ? city.trim().toLowerCase() : 'tirupati';
+      const cleanPhone = phone ? String(phone).trim() : null;
+
       const businessGroup = await prisma.businessGroup.create({
         data: {
-          name: `${name}'s Businesses`,
-          ownerId: user.id
+          name: cleanBizName,
+          ownerId: user.id,
+          city: cleanCity,
+          mobileNumber: cleanPhone,
+          whatsAppNumber: cleanPhone,
+          email: normalizedEmail,
+          status: 'PENDING_APPROVAL',
+          approvalStatus: 'PENDING_APPROVAL',
+          paymentMode: 'REQUIRED',
+          sourceType: 'ORGANIC'
         }
       });
 
-      // Setup initial free subscription
+      // Setup initial pending subscription (activates after Razorpay AutoPay + Super Admin approval)
       await prisma.subscription.create({
         data: {
           businessGroupId: businessGroup.id,

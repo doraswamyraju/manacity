@@ -50,44 +50,46 @@ export default function SubscriptionsTab({ subscriptions = [], theme = 'dark' })
 
   const defaultPlans = [
     {
-      planKey: 'FREE',
-      title: 'Free Profile',
-      description: 'Basic business profile listing only. Excludes click-to-call, WhatsApp, live chat, and lead management.',
-      purpose: 'FREE_PROFILE',
-      billingMode: 'ONE_TIME',
-      onboardingFeeInr: 0,
-      priceInr: 0,
-      deferFirstChargeMonths: 0,
-      totalBillingCycles: 1,
-      interval: 'LIFETIME',
-      features: [
-        'Basic Business Profile Listing on ManaCity Directory',
-        'Public Profile Page (manacity.in/site/<slug>)',
-        'Business Name, Address, Photos & Services Display',
-        'No Click-to-Call, WhatsApp, Live Chat, or Lead Management'
-      ],
-      isActive: true,
-      discountPercentage: 0
-    },
-    {
-      planKey: 'PRO',
-      title: 'ManaCity Pro',
-      description: 'One-time ₹2,999 onboarding + ₹499/month AutoPay starting next month. Includes all features except GMB & Meta management for now.',
-      purpose: 'PRO_SUBSCRIPTION',
+      planKey: 'PRO_STANDARD',
+      title: 'ManaCity Standard Pro',
+      description: '₹3,000 one-time onboarding + ₹499/month Razorpay AutoPay starting next month. Full platform access without LetsTrack integration.',
+      purpose: 'PRO_STANDARD',
       billingMode: 'AUTOPAY_MONTHLY',
-      onboardingFeeInr: 2999,
+      onboardingFeeInr: 3000,
       priceInr: 499,
       deferFirstChargeMonths: 1,
       totalBillingCycles: 60,
       interval: 'MONTHLY',
       features: [
+        'Verified Business Profile & Storefront (manacity.in/site/<slug>)',
         'Direct Click-to-Call & WhatsApp Contact Buttons',
-        'Live Customer Chat Widget (LetsTrack)',
-        'Complete Lead Management System (LMS) & Quote Enquiries',
+        'Full Lead Management CRM (LMS) & Quote Enquiries',
         'Smart Website Builder & Custom Pricing / Enquire Toggle',
-        'Quick Services Dispatch & Live GPS Tracking',
+        'Quick Services Dispatch & Live GPS Tracking Ready',
         'Google Review QR Standee & Verified Business Badge',
-        'Excludes GMB & Meta Management for now'
+        'Without LetsTrack Live Chat Integration'
+      ],
+      isActive: true,
+      discountPercentage: 0
+    },
+    {
+      planKey: 'PRO_LETSTRACK',
+      title: 'ManaCity Pro + LetsTrack',
+      description: '₹6,000 one-time onboarding + ₹499/month Razorpay AutoPay starting next month. Includes full Standard Pro PLUS isolated LetsTrack live chat & visitor tracking.',
+      purpose: 'PRO_LETSTRACK',
+      billingMode: 'AUTOPAY_MONTHLY',
+      onboardingFeeInr: 6000,
+      priceInr: 499,
+      deferFirstChargeMonths: 1,
+      totalBillingCycles: 60,
+      interval: 'MONTHLY',
+      features: [
+        'Everything in ManaCity Standard Pro Included',
+        'Dedicated Isolated LetsTrack Live Chat Widget Integrated',
+        'Real-Time Website Visitor Alerts & Push Notifications',
+        'Direct Click-to-Call, WhatsApp, LMS CRM & Website Builder',
+        'Quick Services Dispatch & Live GPS Tracking Ready',
+        'Google Review QR Standee & Verified Business Badge'
       ],
       isActive: true,
       discountPercentage: 0
@@ -103,7 +105,7 @@ export default function SubscriptionsTab({ subscriptions = [], theme = 'dark' })
     setLoadingPlans(true);
     try {
       const res = await axios.get('/api/admin/subscription-plans');
-      const allowed = ['FREE', 'PRO'];
+      const allowed = ['PRO_STANDARD', 'PRO_LETSTRACK'];
       const fetched = (res.data?.plans || []).filter((p) => allowed.includes(p.planKey));
       const merged = allowed.map((key) => {
         const dbPlan = fetched.find((p) => p.planKey === key);
@@ -383,13 +385,13 @@ export default function SubscriptionsTab({ subscriptions = [], theme = 'dark' })
           </div>
         )}
 
-        {/* Plan Cards Grid (Strictly 2 Packages: Free & Pro) */}
+        {/* Plan Cards Grid (Strictly 2 Paid AutoPay Packages: ₹3,000 Standard Pro & ₹6,000 Pro + LetsTrack) */}
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: '1.35rem' }}>
           {plans.map((plan) => {
             const isSaving = savingPlanKey === plan.planKey;
-            const isFreePlan = plan.planKey === 'FREE';
-            const isAutoPay = !isFreePlan && plan.billingMode !== 'ONE_TIME';
-            const isProPlanCard = plan.planKey === 'PRO';
+            const isFreePlan = false;
+            const isAutoPay = true;
+            const isProPlanCard = plan.planKey === 'PRO_LETSTRACK';
 
             return (
               <div
@@ -418,7 +420,7 @@ export default function SubscriptionsTab({ subscriptions = [], theme = 'dark' })
                         color: isFreePlan ? textMuted : '#34d399'
                       }}
                     >
-                      {isFreePlan ? 'FREE PACKAGE • PROFILE ONLY' : '⚡ PRO PACKAGE • RAZORPAY AUTOPAY'}
+                      {plan.planKey === 'PRO_LETSTRACK' ? '⚡ PACKAGE 2 • INCLUDES LETSTRACK' : 'PACKAGE 1 • STANDARD PRO (NO LETSTRACK)'}
                     </span>
 
                     {isAutoPay && (

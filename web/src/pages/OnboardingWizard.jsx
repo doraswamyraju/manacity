@@ -82,6 +82,19 @@ function StepBusinessInfo({ initialData, onNext, onAutoFill, onExistingBusinessC
 
   const [categoriesList, setCategoriesList] = useState(defaultCategoryList);
 
+  // Load live Super Admin approved categories (Main + Quick Services) from DB
+  useEffect(() => {
+    axios
+      .get('/api/public/categories')
+      .then((res) => {
+        const cats = (res.data?.categories || []).map((c) => c.name).filter(Boolean);
+        if (cats.length > 0) {
+          setCategoriesList((prev) => Array.from(new Set([...cats, ...prev])));
+        }
+      })
+      .catch(() => {});
+  }, []);
+
   useEffect(() => {
     if (category && !categoriesList.includes(category)) {
       setCategoriesList(prev => [category, ...prev]);
@@ -1358,6 +1371,10 @@ export default function OnboardingWizard({ businessGroupId, onCompleteOnboarding
     try {
       const response = await axios.post('/api/business/complete-onboarding', { businessGroupId });
       if (response.data.status === 'success') {
+        if (response.data.requiresApproval) {
+          window.location.href = '/billing';
+          return;
+        }
         onCompleteOnboarding(response.data.businessGroup, 'website-builder');
       }
     } catch (err) {
@@ -1409,6 +1426,12 @@ export default function OnboardingWizard({ businessGroupId, onCompleteOnboarding
             initialData={formData} 
             onNext={(data, directBg) => saveStepProgress(2, data, directBg)} 
             onAutoFill={handleAutoFill}
+            onExistingBusinessClaim={(bizInfo) => {
+              const target = bizInfo?.businessGroupId || bizInfo?.slug;
+              if (target) {
+                window.location.href = `/claim/${target}`;
+              }
+            }}
           />
         )}
 

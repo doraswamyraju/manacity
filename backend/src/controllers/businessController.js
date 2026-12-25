@@ -327,6 +327,7 @@ exports.saveOnboardingStep = async (req, res) => {
 
     // Apply all general profile fields if present in data
     if (data.name) updateData.name = data.name;
+    if (data.category) updateData.category = data.category;
     if (data.description !== undefined) updateData.description = data.description;
     if (data.yearStarted !== undefined && data.yearStarted !== '') updateData.yearStarted = Number(data.yearStarted) || null;
     if (data.logoUrl !== undefined && data.logoUrl !== null && data.logoUrl !== '') updateData.logoUrl = data.logoUrl;
@@ -356,6 +357,12 @@ exports.saveOnboardingStep = async (req, res) => {
     if (data.metaPageId !== undefined) updateData.metaPageId = data.metaPageId;
     if (data.metaPageName !== undefined) updateData.metaPageName = data.metaPageName;
 
+    if (data.quickServiceRequestStatus !== undefined) {
+      updateData.quickServiceRequestStatus = data.quickServiceRequestStatus;
+    }
+    if (Array.isArray(data.quickServiceSlugs)) {
+      updateData.quickServiceSlugs = data.quickServiceSlugs;
+    }
     if (data.category) {
       await prisma.directoryListing.updateMany({
         where: { businessGroupId },
@@ -502,7 +509,7 @@ exports.saveOnboardingStep = async (req, res) => {
           city: updatedGroup.city || 'Tirupati',
           country: updatedGroup.country || 'India',
           phone: updatedGroup.mobileNumber || '9876543210',
-          category: 'General Business'
+          category: updatedGroup.category || 'General Business'
         }
       });
     }
@@ -536,11 +543,17 @@ exports.completeOnboarding = async (req, res) => {
       return res.status(404).json({ error: 'Business profile not found.' });
     }
 
+    // Keep self-submitted profiles in PENDING_APPROVAL until Super Admin clicks "Approve & Go Live"
+    const isAlreadyLiveApproved =
+      businessGroup.status === 'LIVE' && businessGroup.approvalStatus === 'APPROVED';
+
     const updatedGroup = await prisma.businessGroup.update({
       where: { id: businessGroup.id },
       data: {
         isSetupComplete: true,
-        setupStep: 6
+        setupStep: 6,
+        status: isAlreadyLiveApproved ? 'LIVE' : 'PENDING_APPROVAL',
+        approvalStatus: isAlreadyLiveApproved ? 'APPROVED' : 'PENDING_APPROVAL'
       }
     });
 
@@ -560,94 +573,61 @@ exports.completeOnboarding = async (req, res) => {
       });
     }
 
-    // Ensure DirectoryListing record exists for Public Landing Page Directory
+    // Ensure DirectoryListing record exists with valid Prisma schema fields only
     let primaryName = updatedGroup.name.split(/[-|:|–]/)[0].trim();
     if (!primaryName || primaryName.length < 3) primaryName = updatedGroup.name;
-    let cleanSlug = primaryName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
-    if (cleanSlug.length > 30) cleanSlug = cleanSlug.substring(0, 30).replace(/-+$/, '');
-    if (!cleanSlug) cleanSlug = 'business';
+    let baseSlug = primaryName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
+    if (baseSlug.length > 30) baseSlug = baseSlug.substring(0, 30).replace(/-+$/, '');
+    if (!baseSlug) baseSlug = 'business';
 
     const cleanCity = (updatedGroup.city || 'tirupati').toLowerCase();
     const existingListing = await prisma.directoryListing.findFirst({ where: { businessGroupId: businessGroup.id } });
 
+    let resolvedSlug = existingListing?.slug || baseSlug;
     if (!existingListing) {
+      let counter = 1;
+      while (await prisma.directoryListing.findFirst({ where: { city: cleanCity, slug: resolvedSlug } })) {
+        counter++;
+        resolvedSlug = `${baseSlug.substring(0, 26)}-${counter}`;
+      }
       await prisma.directoryListing.create({
         data: {
           businessGroupId: businessGroup.id,
-          businessName: updatedGroup.name,
-          slug: cleanSlug,
+          slug: resolvedSlug,
           category: updatedGroup.category || 'General Business',
           city: cleanCity,
-          address: updatedGroup.address || `${cleanCity}, AP`,
-          phone: updatedGroup.mobileNumber || '9876543210',
-          rating: updatedGroup.googleRating !== null && updatedGroup.googleRating !== undefined ? updatedGroup.googleRating : 4.9,
-          reviewCount: updatedGroup.googleReviewCount !== null && updatedGroup.googleReviewCount !== undefined ? updatedGroup.googleReviewCount : 0,
-          status: 'LIVE',
-          isVerified: true
+          contactPhone: updatedGroup.mobileNumber || null,
+          whatsAppNumber: updatedGroup.whatsAppNumber || updatedGroup.mobileNumber || null,
+          websiteUrl: updatedGroup.website || null,
+          reviews: {
+            rating: updatedGroup.googleRating ?? 4.9,
+            reviewCount: updatedGroup.googleReviewCount ?? 0
+          }
         }
-      }).catch(() => {});
+      }).catch((err) => console.warn('completeOnboarding create DirectoryListing warning:', err.message));
     } else {
       await prisma.directoryListing.update({
         where: { id: existingListing.id },
         data: {
-          businessName: updatedGroup.name,
           category: updatedGroup.category || existingListing.category,
           city: cleanCity,
-          address: updatedGroup.address || existingListing.address,
-          phone: updatedGroup.mobileNumber || existingListing.phone,
-          rating: updatedGroup.googleRating !== null && updatedGroup.googleRating !== undefined ? updatedGroup.googleRating : existingListing.rating,
-          reviewCount: updatedGroup.googleReviewCount !== null && updatedGroup.googleReviewCount !== undefined ? updatedGroup.googleReviewCount : existingListing.reviewCount,
-          status: 'LIVE'
+          contactPhone: updatedGroup.mobileNumber || existingListing.contactPhone,
+          whatsAppNumber: updatedGroup.whatsAppNumber || existingListing.whatsAppNumber,
+          websiteUrl: updatedGroup.website || existingListing.websiteUrl
         }
-      }).catch(() => {});
+      }).catch((err) => console.warn('completeOnboarding update DirectoryListing warning:', err.message));
     }
 
-    // Auto-provision LetsTrack tenant upon completing onboarding if missing
-    if (!updatedGroup.letsTrackApiKey) {
-      try {
-        const storeSlug = updatedGroup.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '') || 'business';
-        const citySlug = (updatedGroup.city || 'tirupati').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
-        let fullSubdomain = storeSlug;
-        if (citySlug) {
-          if (storeSlug === citySlug || storeSlug.endsWith(`-${citySlug}`) || storeSlug.includes(citySlug)) {
-            fullSubdomain = storeSlug;
-          } else {
-            fullSubdomain = `${storeSlug}-${citySlug}`;
-          }
-        }
-        if (fullSubdomain.length > 63) {
-          fullSubdomain = fullSubdomain.substring(0, 63).replace(/-+$/, '');
-        }
-
-        const ltRes = await provisionLetsTrackTenant({
-          businessGroupId: updatedGroup.id,
-          businessGroup: updatedGroup,
-          ownerUser,
-          businessName: updatedGroup.name,
-          domain: `https://manacity.in/site/${fullSubdomain}`,
-          ownerName: ownerUser?.name || updatedGroup.name,
-          ownerEmail: ownerUser?.email || updatedGroup.email
-        });
-        if (ltRes && ltRes.apiKey) {
-          const finalGroup = await prisma.businessGroup.update({
-            where: { id: updatedGroup.id },
-            data: {
-              letsTrackApiKey: ltRes.apiKey,
-              letsTrackTenantId: ltRes.tenantId
-            }
-          });
-          return res.json({
-            status: 'success',
-            businessGroup: finalGroup
-          });
-        }
-      } catch (ltErr) {
-        console.error('LetsTrack onboarding provisioning error:', ltErr);
-      }
-    }
+    // Note: LetsTrack tenant is NOT auto-provisioned during self-onboarding.
+    // It is provisioned strictly upon Super Admin approval when PRO_LETSTRACK (₹6,000 + ₹499/mo) is active.
 
     res.json({
       status: 'success',
+      requiresApproval: !isAlreadyLiveApproved,
+      slug: resolvedSlug,
+      message: isAlreadyLiveApproved
+        ? 'Business profile updated successfully.'
+        : 'Profile submitted! Complete your package activation and wait for Super Admin approval to go live.',
       businessGroup: updatedGroup
     });
   } catch (error) {

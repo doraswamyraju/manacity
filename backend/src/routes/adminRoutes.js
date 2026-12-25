@@ -42,6 +42,7 @@ router.patch('/users/:userId/role', adminController.updateUserRole);
 router.get('/businesses', adminController.getBusinesses);
 router.post('/businesses', adminController.createBusinessByAdmin);
 router.patch('/businesses/:id/reassign', adminController.reassignBusinessOwner);
+router.patch('/businesses/:id/approval', adminController.reviewBusinessApproval);
 router.patch('/businesses/:id/status', adminController.updateBusinessStatus);
 router.patch('/businesses/:id/popular', adminController.toggleBusinessPopular);
 router.patch('/businesses/:id/builder-access', adminController.toggleBusinessBuilderAccess);

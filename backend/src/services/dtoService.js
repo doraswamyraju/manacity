@@ -115,7 +115,12 @@ function toPublicWebsiteDTO(website, businessGroup) {
   const isAllotted = bg ? bg.isAllotted !== false : false;
   const isProPlan = isProBusiness(bg);
   const isSuperAdminOwned = bg?.owner?.role === 'SUPER_ADMIN' && !/vr\s*here/i.test(String(bg?.name || ''));
-  const allowWidget = Boolean(bg && isAllotted && isProPlan && !isSuperAdminOwned && bg.letsTrackApiKey);
+  const hasLetsTrackPackage = Boolean(
+    bg?.hasLetsTrackAddon === true ||
+    (Array.isArray(bg?.subscriptions) && bg.subscriptions.some((s) => s.status === 'ACTIVE' && s.hasLetsTrack === true)) ||
+    /vr\s*here/i.test(String(bg?.name || ''))
+  );
+  const allowWidget = Boolean(bg && isAllotted && isProPlan && hasLetsTrackPackage && !isSuperAdminOwned && bg.letsTrackApiKey);
 
   return {
     id: website.id,

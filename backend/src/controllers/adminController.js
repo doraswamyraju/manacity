@@ -124,7 +124,7 @@ exports.updateUserRole = async (req, res) => {
 // 4. Fetch all Business Groups / Listings Moderation
 exports.getBusinesses = async (req, res) => {
   try {
-    const [rawBusinesses, heldLeadGroups, pendingClaims] = await Promise.all([
+    const [rawBusinesses, heldLeadGroups, pendingClaims, recentPayments] = await Promise.all([
       prisma.businessGroup.findMany({
         include: {
           owner: {
@@ -150,8 +150,20 @@ exports.getBusinesses = async (req, res) => {
       prisma.businessClaimRequest.findMany({
         where: { status: 'PENDING' },
         select: { id: true, businessGroupId: true, googlePlaceId: true }
+      }).catch(() => []),
+      prisma.paymentTransaction.findMany({
+        where: { businessGroupId: { not: null } },
+        orderBy: { createdAt: 'desc' },
+        take: 400
       }).catch(() => [])
     ]);
+
+    const latestPaymentByBg = {};
+    for (const tx of recentPayments || []) {
+      if (tx.businessGroupId && !latestPaymentByBg[tx.businessGroupId]) {
+        latestPaymentByBg[tx.businessGroupId] = tx;
+      }
+    }
 
     const heldCounts = {};
     for (const l of heldLeadGroups) {
@@ -163,6 +175,7 @@ exports.getBusinesses = async (req, res) => {
         c => (c.businessGroupId && c.businessGroupId === b.id) || (c.googlePlaceId && b.googlePlaceId && c.googlePlaceId === b.googlePlaceId)
       );
       const activeSub = b.subscriptions?.[0];
+      const latestPay = latestPaymentByBg[b.id] || null;
       const liveTrackingActive = Boolean(
         activeSub?.hasLiveTracking &&
         (!activeSub.liveTrackingExpiresAt || new Date(activeSub.liveTrackingExpiresAt) > new Date())
@@ -170,6 +183,25 @@ exports.getBusinesses = async (req, res) => {
       return {
         ...b,
         status: b.status || 'LIVE',
+        approvalStatus: b.approvalStatus || (b.status === 'PENDING_APPROVAL' ? 'PENDING_APPROVAL' : 'APPROVED'),
+        selectedPlanKey: b.selectedPlanKey || latestPay?.planKey || null,
+        paymentMode: b.paymentMode || 'BYPASSED',
+        hasLetsTrackAddon: Boolean(b.hasLetsTrackAddon || activeSub?.hasLetsTrack),
+        quickServiceRequestStatus: b.quickServiceRequestStatus || null,
+        latestPayment: latestPay
+          ? {
+              id: latestPay.id,
+              planKey: latestPay.planKey,
+              planTitle: latestPay.planTitle,
+              status: latestPay.status,
+              amountPaidInr: latestPay.amountPaidInr,
+              onboardingFeeInr: latestPay.onboardingFeeInr,
+              monthlyAmountInr: latestPay.monthlyAmountInr,
+              invoiceNumber: latestPay.invoiceNumber,
+              razorpaySubscriptionId: latestPay.razorpaySubscriptionId,
+              createdAt: latestPay.createdAt
+            }
+          : null,
         category: b.category || b.directoryListing?.category || 'General Business',
         isAllotted: b.isAllotted !== false,
         claimStatus: hasPendingClaim ? 'CLAIM_PENDING' : (b.claimStatus || (b.isAllotted === false ? 'UNCLAIMED' : 'CLAIMED')),
@@ -456,14 +488,22 @@ exports.createBusinessByAdmin = async (req, res) => {
       website,
       logoUrl,
       coverImageUrl,
-      isPopular
+      isPopular,
+      completionMode,     // 'WITHOUT_PAYMENT' (default direct live) or 'WITH_PAYMENT' (requires Razorpay AutoPay + Super Admin approval)
+      selectedPlanKey,    // 'PRO_STANDARD' (₹3000+499) or 'PRO_LETSTRACK' (₹6000+499) or 'FREE'
+      offlinePaymentNote
     } = req.body;
 
     if (!name || !name.trim()) {
       return res.status(400).json({ error: 'Business name is required.' });
     }
 
-    const shouldAllot = allotNow === true || Boolean(ownerId || (ownerEmail && ownerEmail.trim()));
+    const effectiveCompletionMode = completionMode === 'WITH_PAYMENT' ? 'WITH_PAYMENT' : 'WITHOUT_PAYMENT';
+    const effectivePlanKey = selectedPlanKey || 'PRO_STANDARD';
+    const includesLetsTrack = effectivePlanKey === 'PRO_LETSTRACK';
+    const shouldAllot = effectiveCompletionMode === 'WITHOUT_PAYMENT'
+      ? (allotNow === true || Boolean(ownerId || (ownerEmail && ownerEmail.trim())))
+      : false; // WITH_PAYMENT stays unclaimed/pending until owner pays & Super Admin approves!
     let targetOwnerId = ownerId || null;
 
     if (shouldAllot && !targetOwnerId && ownerEmail && ownerEmail.trim()) {
@@ -520,6 +560,10 @@ exports.createBusinessByAdmin = async (req, res) => {
         googleReviewCount: googleReviewCount !== undefined && googleReviewCount !== '' ? parseInt(googleReviewCount, 10) : null,
         googleMapsLink: googleMapsLink ? googleMapsLink.trim() : null,
         status: 'LIVE',
+        approvalStatus: effectiveCompletionMode === 'WITH_PAYMENT' ? 'PENDING_APPROVAL' : 'APPROVED',
+        selectedPlanKey: effectivePlanKey,
+        paymentMode: effectiveCompletionMode === 'WITH_PAYMENT' ? 'REQUIRED' : 'BYPASSED',
+        hasLetsTrackAddon: effectiveCompletionMode === 'WITHOUT_PAYMENT' && includesLetsTrack,
         isSetupComplete: true
       },
       include: {
@@ -576,20 +620,232 @@ exports.createBusinessByAdmin = async (req, res) => {
       return null;
     });
 
+    // If completed WITHOUT payment (direct Super Admin activation), create active Subscription & provision LetsTrack ONLY for PRO_LETSTRACK
+    if (effectiveCompletionMode === 'WITHOUT_PAYMENT') {
+      const isPaidPlan = effectivePlanKey === 'PRO_STANDARD' || effectivePlanKey === 'PRO_LETSTRACK';
+      await prisma.subscription.create({
+        data: {
+          businessGroupId: newBusiness.id,
+          tier: isPaidPlan ? 'PREMIUM' : 'FREE',
+          status: 'ACTIVE',
+          locationLimit: isPaidPlan ? 10 : 1,
+          websiteLimit: isPaidPlan ? 5 : 1,
+          hasAdvancedBuilder: isPaidPlan,
+          advancedBuilderPlan: isPaidPlan ? `${effectivePlanKey}_BYPASSED` : null,
+          hasLiveTracking: isPaidPlan,
+          liveTrackingPlan: isPaidPlan ? 'MONTHLY' : null,
+          hasLetsTrack: includesLetsTrack,
+          onboardingFeePaid: 0,
+          monthlyAmountInr: isPaidPlan ? 499 : 0
+        }
+      }).catch(() => {});
+
+      if (offlinePaymentNote) {
+        await prisma.paymentTransaction.create({
+          data: {
+            businessGroupId: newBusiness.id,
+            userId: req.user?.id || null,
+            purpose: 'ADMIN_DIRECT_ACTIVATION',
+            planKey: effectivePlanKey,
+            planTitle: includesLetsTrack ? 'ManaCity Pro + LetsTrack (Direct Admin)' : 'ManaCity Standard Pro (Direct Admin)',
+            billingMode: 'ONE_TIME',
+            onboardingFeeInr: 0,
+            monthlyAmountInr: 0,
+            amountPaidInr: 0,
+            status: 'MANUAL_OVERRIDE',
+            customerName: newBusiness.name,
+            customerPhone: phone || null,
+            notes: offlinePaymentNote
+          }
+        }).catch(() => {});
+      }
+
+      // Provision isolated LetsTrack tenant ONLY if allotted AND PRO_LETSTRACK was selected
+      if (shouldAllot && includesLetsTrack && newBusiness.owner && newBusiness.owner.role !== 'SUPER_ADMIN') {
+        provisionLetsTrackTenant({
+          businessGroupId: newBusiness.id,
+          businessGroup: newBusiness,
+          ownerUser: newBusiness.owner,
+          businessName: newBusiness.name,
+          domain: `https://manacity.in/site/${uniqueSlug}`,
+          ownerName: newBusiness.owner.name || newBusiness.name,
+          ownerEmail: newBusiness.owner.email
+        })
+          .then(async (ltRes) => {
+            if (ltRes && ltRes.apiKey) {
+              await prisma.businessGroup.update({
+                where: { id: newBusiness.id },
+                data: { letsTrackApiKey: ltRes.apiKey, letsTrackTenantId: ltRes.tenantId }
+              });
+            }
+          })
+          .catch((err) => console.warn('Direct create LetsTrack provisioning warning:', err.message));
+      }
+    }
+
+    const brandedClaimUrl = `https://manacity.in/claim/${uniqueSlug}?plan=${encodeURIComponent(effectivePlanKey)}`;
+
     res.json({
       status: 'success',
+      brandedClaimUrl,
       business: {
         ...newBusiness,
         directoryListing,
         heldLeadsCount: 0
       },
-      message: shouldAllot
-        ? `Business "${newBusiness.name}" created and allotted to client.`
-        : `Business "${newBusiness.name}" created as Unclaimed. Leads will be held until ownership is verified.`
+      message: effectiveCompletionMode === 'WITH_PAYMENT'
+        ? `Business "${newBusiness.name}" saved in Payment Mode. Share the Pay & Claim link with the owner — it will come back here for final approval once paid.`
+        : shouldAllot
+          ? `Business "${newBusiness.name}" activated directly without payment (${effectivePlanKey}).`
+          : `Business "${newBusiness.name}" created as Unclaimed preview.`
     });
   } catch (error) {
     console.error('Create business by admin error:', error);
     res.status(500).json({ error: 'Failed to create business profile.', details: error?.message });
+  }
+};
+
+// 4f. Super Admin Final Approval Gate (Approve & Go Live or Reject after Paid Submission/Claim)
+exports.reviewBusinessApproval = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { action, planKey, assignOwnerEmail, releaseHeldLeads = true, bypassPayment = false } = req.body;
+
+    if (!['APPROVE', 'REJECT'].includes(action)) {
+      return res.status(400).json({ error: 'action must be APPROVE or REJECT.' });
+    }
+
+    const bg = await prisma.businessGroup.findUnique({
+      where: { id },
+      include: {
+        owner: { select: { id: true, name: true, email: true, role: true } },
+        directoryListing: true,
+        subscriptions: { orderBy: { createdAt: 'desc' } }
+      }
+    });
+
+    if (!bg) {
+      return res.status(404).json({ error: 'Business profile not found.' });
+    }
+
+    if (action === 'REJECT') {
+      const rejected = await prisma.businessGroup.update({
+        where: { id },
+        data: {
+          status: 'DISABLED',
+          approvalStatus: 'REJECTED'
+        }
+      });
+      return res.json({
+        status: 'success',
+        message: `"${rejected.name}" has been rejected and kept offline.`,
+        business: rejected
+      });
+    }
+
+    // APPROVE & GO LIVE
+    let targetOwnerId = bg.ownerId;
+    let targetOwner = bg.owner;
+
+    if (assignOwnerEmail && assignOwnerEmail.trim()) {
+      const normalizedEmail = assignOwnerEmail.trim().toLowerCase();
+      let u = await prisma.user.findUnique({ where: { email: normalizedEmail } });
+      if (!u) {
+        const passwordHash = await bcrypt.hash('Password123!', 10);
+        u = await prisma.user.create({
+          data: {
+            name: `${bg.name} Owner`,
+            email: normalizedEmail,
+            passwordHash,
+            phone: bg.mobileNumber || null,
+            role: 'BUSINESS_OWNER'
+          }
+        });
+      }
+      targetOwnerId = u.id;
+      targetOwner = u;
+    }
+
+    const effectivePlanKey = planKey || bg.selectedPlanKey || 'PRO_STANDARD';
+    const includesLetsTrack = effectivePlanKey === 'PRO_LETSTRACK';
+
+    const updated = await prisma.businessGroup.update({
+      where: { id },
+      data: {
+        ownerId: targetOwnerId,
+        status: 'LIVE',
+        approvalStatus: 'APPROVED',
+        isAllotted: true,
+        claimStatus: 'CLAIMED',
+        selectedPlanKey: effectivePlanKey,
+        paymentMode: bypassPayment ? 'BYPASSED' : 'PAID_APPROVED',
+        hasLetsTrackAddon: includesLetsTrack,
+        ...(includesLetsTrack ? {} : { letsTrackApiKey: null, letsTrackTenantId: null })
+      },
+      include: {
+        owner: { select: { id: true, name: true, email: true, role: true } },
+        directoryListing: true
+      }
+    });
+
+    // Activate Subscription with exact package entitlements
+    const latestSub = bg.subscriptions?.[0];
+    const subData = {
+      tier: 'PREMIUM',
+      status: 'ACTIVE',
+      locationLimit: 10,
+      websiteLimit: 5,
+      hasAdvancedBuilder: true,
+      advancedBuilderPlan: includesLetsTrack ? 'PRO_LETSTRACK_AUTOPAY' : 'PRO_STANDARD_AUTOPAY',
+      hasLiveTracking: true,
+      liveTrackingPlan: 'MONTHLY',
+      hasLetsTrack: includesLetsTrack
+    };
+
+    if (latestSub) {
+      await prisma.subscription.update({ where: { id: latestSub.id }, data: subData });
+    } else {
+      await prisma.subscription.create({ data: { businessGroupId: id, ...subData } });
+    }
+
+    if (releaseHeldLeads) {
+      await prisma.lead.updateMany({
+        where: { businessGroupId: id, heldForClaim: true },
+        data: { heldForClaim: false, status: 'NEW' }
+      }).catch(() => {});
+    }
+
+    // Provision isolated LetsTrack tenant ONLY when PRO_LETSTRACK (₹6,000 + ₹499/mo) is approved!
+    if (includesLetsTrack && targetOwner && targetOwner.role !== 'SUPER_ADMIN' && !updated.letsTrackApiKey) {
+      const slug = updated.directoryListing?.slug || updated.id;
+      provisionLetsTrackTenant({
+        businessGroupId: updated.id,
+        businessGroup: updated,
+        ownerUser: targetOwner,
+        businessName: updated.name,
+        domain: `https://manacity.in/site/${slug}`,
+        ownerName: targetOwner.name || updated.name,
+        ownerEmail: targetOwner.email
+      })
+        .then(async (ltRes) => {
+          if (ltRes && ltRes.apiKey) {
+            await prisma.businessGroup.update({
+              where: { id: updated.id },
+              data: { letsTrackApiKey: ltRes.apiKey, letsTrackTenantId: ltRes.tenantId }
+            });
+          }
+        })
+        .catch((err) => console.warn('Approval LetsTrack provisioning warning:', err.message));
+    }
+
+    return res.json({
+      status: 'success',
+      message: `"${updated.name}" approved & LIVE (${includesLetsTrack ? 'Pro + LetsTrack' : 'Standard Pro'}).`,
+      business: updated
+    });
+  } catch (error) {
+    console.error('Review business approval error:', error);
+    return res.status(500).json({ error: 'Failed to process business approval.' });
   }
 };
 
@@ -861,15 +1117,15 @@ exports.getSubscriptions = async (req, res) => {
 };
 
 
-// 8b. Fetch Configurable Subscription Plans (Strictly FREE & PRO)
+// 8b. Fetch Configurable Subscription Plans (Strictly PRO_STANDARD & PRO_LETSTRACK)
 exports.getSubscriptionPlans = async (req, res) => {
   try {
     const { seedDefaultPaymentPlans } = require('./paymentController');
     await seedDefaultPaymentPlans();
 
     const plans = await prisma.platformPlanPriceConfig.findMany({
-      where: { planKey: { in: ['FREE', 'PRO'] } },
-      orderBy: { priceInr: 'asc' }
+      where: { planKey: { in: ['PRO_STANDARD', 'PRO_LETSTRACK'] } },
+      orderBy: { onboardingFeeInr: 'asc' }
     });
     res.json({ status: 'success', plans });
   } catch (error) {

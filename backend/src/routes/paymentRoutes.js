@@ -26,8 +26,9 @@ router.post('/webhook', paymentController.handleWebhook);
 // Authenticated Business Owner Payment History
 router.get('/my-history', auth, paymentController.getMyPaymentHistory);
 
-// Super Admin Payments Ledger & Manual Override
+// Super Admin Payments Ledger, Manual Override & Shareable Payment Link Generator
 router.get('/admin/list', auth, admin, paymentController.getAdminPayments);
 router.post('/admin/manual-record', auth, admin, paymentController.recordManualPayment);
+router.post('/admin/generate-link', auth, admin, paymentController.generateAdminPaymentLink);
 
 module.exports = router;

@@ -29,8 +29,9 @@ const upload = multer({
   limits: { fileSize: 10 * 1024 * 1024 } // 10MB limit
 });
 
-// Public / Check endpoint
+// Public / Check & Branded Pay+Claim Profile Preview endpoints
 router.get('/check-exists', claimController.checkBusinessExists);
+router.get('/profile/:slug', claimController.getClaimableProfileBySlug);
 
 // Submit claim request (with file upload, optional auth)
 router.post('/submit', (req, res, next) => {

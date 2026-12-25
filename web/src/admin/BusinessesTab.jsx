@@ -22,7 +22,10 @@ import {
   Lock,
   RefreshCw,
   ClipboardCheck,
-  Zap
+  Zap,
+  CreditCard,
+  Copy,
+  Send
 } from 'lucide-react';
 import OnboardingWizard from '../pages/OnboardingWizard';
 
@@ -87,6 +90,89 @@ function BusinessesTab({ businesses, setBusinesses, searchQuery, setSearchQuery,
 
   // 2b. Quick Service Partner Configuration Modal State
   const [qsPartnerTarget, setQsPartnerTarget] = useState(null);
+
+  // 2c. Completion Mode (With vs Without Payment) in Add Business Modal
+  const [completionMode, setCompletionMode] = useState('WITHOUT_PAYMENT'); // WITHOUT_PAYMENT | WITH_PAYMENT
+  const [newBizPlanKey, setNewBizPlanKey] = useState('PRO_STANDARD'); // PRO_STANDARD | PRO_LETSTRACK | FREE
+  const [offlinePaymentNote, setOfflinePaymentNote] = useState('');
+
+  // 2d. Shareable Payment Link Modal State
+  const [payLinkTarget, setPayLinkTarget] = useState(null);
+  const [payLinkPlanKey, setPayLinkPlanKey] = useState('PRO_STANDARD');
+  const [payLinkLoading, setPayLinkLoading] = useState(false);
+  const [payLinkData, setPayLinkData] = useState(null);
+
+  // 2e. Super Admin Final Approval Modal State
+  const [approvalTarget, setApprovalTarget] = useState(null);
+  const [approvalPlanKey, setApprovalPlanKey] = useState('PRO_STANDARD');
+  const [approvalOwnerEmail, setApprovalOwnerEmail] = useState('');
+  const [approvalBusy, setApprovalBusy] = useState(false);
+
+  const openPayLinkModal = (bus) => {
+    setPayLinkTarget(bus);
+    setPayLinkPlanKey(bus.selectedPlanKey === 'PRO_LETSTRACK' ? 'PRO_LETSTRACK' : 'PRO_STANDARD');
+    setPayLinkData(null);
+  };
+
+  const handleGeneratePayLinks = async () => {
+    if (!payLinkTarget) return;
+    setPayLinkLoading(true);
+    try {
+      const res = await axios.post('/api/payments/admin/generate-link', {
+        businessGroupId: payLinkTarget.id,
+        planKey: payLinkPlanKey
+      });
+      setPayLinkData(res.data);
+    } catch (err) {
+      alert(err.response?.data?.error || 'Could not generate payment links.');
+    } finally {
+      setPayLinkLoading(false);
+    }
+  };
+
+  const openApprovalModal = (bus) => {
+    setApprovalTarget(bus);
+    setApprovalPlanKey(bus.selectedPlanKey === 'PRO_LETSTRACK' || bus.hasLetsTrackAddon ? 'PRO_LETSTRACK' : 'PRO_STANDARD');
+    setApprovalOwnerEmail(bus.owner?.role !== 'SUPER_ADMIN' ? (bus.owner?.email || bus.email || '') : (bus.email || ''));
+  };
+
+  const handleApprovalAction = async (action) => {
+    if (!approvalTarget) return;
+    setApprovalBusy(true);
+    try {
+      const res = await axios.patch(`/api/admin/businesses/${approvalTarget.id}/approval`, {
+        action,
+        planKey: approvalPlanKey,
+        assignOwnerEmail: approvalOwnerEmail.trim() || undefined,
+        releaseHeldLeads: true
+      });
+      if (setBusinesses && res.data?.business) {
+        const u = res.data.business;
+        setBusinesses((prev) =>
+          prev.map((b) =>
+            b.id === approvalTarget.id
+              ? {
+                  ...b,
+                  status: u.status,
+                  approvalStatus: u.approvalStatus,
+                  isAllotted: u.isAllotted,
+                  claimStatus: u.claimStatus,
+                  selectedPlanKey: u.selectedPlanKey,
+                  paymentMode: u.paymentMode,
+                  hasLetsTrackAddon: Boolean(u.hasLetsTrackAddon),
+                  owner: u.owner || b.owner
+                }
+              : b
+          )
+        );
+      }
+      setApprovalTarget(null);
+    } catch (err) {
+      alert(err.response?.data?.error || 'Failed to process approval.');
+    } finally {
+      setApprovalBusy(false);
+    }
+  };
   const [qsEnabled, setQsEnabled] = useState(false);
   const [qsSelectedSlugs, setQsSelectedSlugs] = useState([]);
   const [qsResponseMins, setQsResponseMins] = useState('30');
@@ -410,8 +496,11 @@ function BusinessesTab({ businesses, setBusinesses, searchQuery, setSearchQuery,
     try {
       const response = await axios.post('/api/admin/businesses', {
         name: newBizName,
-        ownerEmail: allotNow ? newBizOwnerEmail : '',
-        allotNow,
+        ownerEmail: completionMode === 'WITHOUT_PAYMENT' && allotNow ? newBizOwnerEmail : '',
+        allotNow: completionMode === 'WITHOUT_PAYMENT' ? allotNow : false,
+        completionMode,
+        selectedPlanKey: newBizPlanKey,
+        offlinePaymentNote: completionMode === 'WITHOUT_PAYMENT' ? offlinePaymentNote : '',
         sourceType: addMode,
         category: newBizCategory,
         city: newBizCity,
@@ -900,52 +989,120 @@ function BusinessesTab({ businesses, setBusinesses, searchQuery, setSearchQuery,
             )}
 
             <form onSubmit={handleCreateBusiness} style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
-              {/* Client Allotment Mode Box */}
+              {/* Super Admin Completion Mode: Complete WITHOUT Payment vs Complete WITH Payment Mode */}
               <div
                 style={{
-                  padding: '0.85rem 1rem',
+                  padding: '0.9rem 1rem',
                   borderRadius: '12px',
-                  backgroundColor: allotNow ? 'rgba(16, 185, 129, 0.08)' : 'rgba(245, 158, 11, 0.08)',
-                  border: allotNow ? '1px solid rgba(16, 185, 129, 0.35)' : '1px solid rgba(245, 158, 11, 0.35)'
+                  backgroundColor: completionMode === 'WITH_PAYMENT' ? 'rgba(56, 189, 248, 0.1)' : 'rgba(16, 185, 129, 0.08)',
+                  border: completionMode === 'WITH_PAYMENT' ? '1px solid rgba(56, 189, 248, 0.45)' : '1px solid rgba(16, 185, 129, 0.35)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '0.65rem'
                 }}
               >
-                <div style={{ fontSize: '0.78rem', fontWeight: 800, color: allotNow ? '#34d399' : '#fbbf24', marginBottom: '0.55rem', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-                  {allotNow ? <ShieldCheck size={15} /> : <Lock size={15} />}
-                  Client Allotment & Lead Delivery
-                </div>
-                <div style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap' }}>
-                  <label style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.8rem', fontWeight: 700, cursor: 'pointer' }}>
-                    <input
-                      type="radio"
-                      name="allotMode"
-                      checked={!allotNow}
-                      onChange={() => setAllotNow(false)}
-                    />
-                    Keep Unallotted (Unclaimed — hold leads until verified claim)
-                  </label>
-                  <label style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.8rem', fontWeight: 700, cursor: 'pointer' }}>
-                    <input
-                      type="radio"
-                      name="allotMode"
-                      checked={allotNow}
-                      onChange={() => setAllotNow(true)}
-                    />
-                    Allot to Client Now
-                  </label>
+                <div style={{ fontSize: '0.78rem', fontWeight: 900, color: completionMode === 'WITH_PAYMENT' ? '#38bdf8' : '#34d399', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                  <CreditCard size={15} />
+                  Completion Mode (Works for Scratch &amp; Google Places)
                 </div>
 
-                {allotNow && (
-                  <div style={{ marginTop: '0.7rem' }}>
-                    <label style={fieldLabelStyle}>Client Owner Email *</label>
-                    <input
-                      type="email"
-                      required={allotNow}
-                      placeholder="owner@business.com (auto-creates account if new)"
-                      value={newBizOwnerEmail}
-                      onChange={(e) => setNewBizOwnerEmail(e.target.value)}
-                      style={fieldInputStyle}
-                    />
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.55rem' }}>
+                  <button
+                    type="button"
+                    onClick={() => setCompletionMode('WITHOUT_PAYMENT')}
+                    style={{
+                      padding: '0.55rem 0.7rem',
+                      borderRadius: '9px',
+                      border: completionMode === 'WITHOUT_PAYMENT' ? '2px solid #10b981' : inputBorder,
+                      backgroundColor: completionMode === 'WITHOUT_PAYMENT' ? 'rgba(16,185,129,0.16)' : inputBg,
+                      color: completionMode === 'WITHOUT_PAYMENT' ? '#34d399' : textMuted,
+                      fontSize: '0.76rem',
+                      fontWeight: 800,
+                      cursor: 'pointer',
+                      textAlign: 'left'
+                    }}
+                  >
+                    ✓ Complete WITHOUT Payment
+                    <div style={{ fontSize: '0.68rem', fontWeight: 600, opacity: 0.85, marginTop: '0.15rem' }}>
+                      Direct Live / Offline Paid / Comp
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCompletionMode('WITH_PAYMENT');
+                      setAllotNow(false);
+                    }}
+                    style={{
+                      padding: '0.55rem 0.7rem',
+                      borderRadius: '9px',
+                      border: completionMode === 'WITH_PAYMENT' ? '2px solid #38bdf8' : inputBorder,
+                      backgroundColor: completionMode === 'WITH_PAYMENT' ? 'rgba(56,189,248,0.16)' : inputBg,
+                      color: completionMode === 'WITH_PAYMENT' ? '#38bdf8' : textMuted,
+                      fontSize: '0.76rem',
+                      fontWeight: 800,
+                      cursor: 'pointer',
+                      textAlign: 'left'
+                    }}
+                  >
+                    ⚡ Complete WITH Payment Mode
+                    <div style={{ fontSize: '0.68rem', fontWeight: 600, opacity: 0.85, marginTop: '0.15rem' }}>
+                      Send Razorpay AutoPay Link → Approve
+                    </div>
+                  </button>
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: completionMode === 'WITHOUT_PAYMENT' ? '1fr 1fr' : '1fr', gap: '0.65rem' }}>
+                  <div>
+                    <label style={fieldLabelStyle}>Target Package</label>
+                    <select value={newBizPlanKey} onChange={(e) => setNewBizPlanKey(e.target.value)} style={fieldInputStyle}>
+                      <option value="PRO_STANDARD">Package 1: Standard Pro (₹3,000 + ₹499/mo — No LetsTrack)</option>
+                      <option value="PRO_LETSTRACK">Package 2: Pro + LetsTrack (₹6,000 + ₹499/mo — With LetsTrack)</option>
+                      {completionMode === 'WITHOUT_PAYMENT' && <option value="FREE">Free Basic Profile (No Call / No Chat)</option>}
+                    </select>
                   </div>
+
+                  {completionMode === 'WITHOUT_PAYMENT' && (
+                    <div>
+                      <label style={fieldLabelStyle}>Offline / Bypass Note (Optional)</label>
+                      <input
+                        type="text"
+                        placeholder="e.g. Paid via Cash / Direct UPI / VIP"
+                        value={offlinePaymentNote}
+                        onChange={(e) => setOfflinePaymentNote(e.target.value)}
+                        style={fieldInputStyle}
+                      />
+                    </div>
+                  )}
+                </div>
+
+                {completionMode === 'WITHOUT_PAYMENT' && (
+                  <>
+                    <div style={{ display: 'flex', gap: '1rem', flexWrap: 'wrap', paddingTop: '0.2rem' }}>
+                      <label style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.78rem', fontWeight: 700, cursor: 'pointer' }}>
+                        <input type="radio" name="allotMode" checked={!allotNow} onChange={() => setAllotNow(false)} />
+                        Keep Unallotted (Unclaimed Preview)
+                      </label>
+                      <label style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.78rem', fontWeight: 700, cursor: 'pointer' }}>
+                        <input type="radio" name="allotMode" checked={allotNow} onChange={() => setAllotNow(true)} />
+                        Allot to Client Now
+                      </label>
+                    </div>
+                    {allotNow && (
+                      <div>
+                        <label style={fieldLabelStyle}>Client Owner Email *</label>
+                        <input
+                          type="email"
+                          required={allotNow}
+                          placeholder="owner@business.com (auto-creates account if new)"
+                          value={newBizOwnerEmail}
+                          onChange={(e) => setNewBizOwnerEmail(e.target.value)}
+                          style={fieldInputStyle}
+                        />
+                      </div>
+                    )}
+                  </>
                 )}
               </div>
 
@@ -1832,22 +1989,88 @@ function BusinessesTab({ businesses, setBusinesses, searchQuery, setSearchQuery,
                       </td>
 
                       <td style={{ padding: '0.85rem 1rem' }}>
-                        <span
-                          style={{
-                            padding: '0.2rem 0.55rem',
-                            borderRadius: '6px',
-                            fontSize: '0.73rem',
-                            fontWeight: 800,
-                            backgroundColor: currentStatus === 'LIVE' ? 'rgba(16, 185, 129, 0.2)' : 'rgba(239, 68, 68, 0.2)',
-                            color: currentStatus === 'LIVE' ? '#34d399' : '#ef4444'
-                          }}
-                        >
-                          ● {currentStatus}
-                        </span>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.28rem', alignItems: 'flex-start' }}>
+                          <span
+                            style={{
+                              padding: '0.2rem 0.55rem',
+                              borderRadius: '6px',
+                              fontSize: '0.72rem',
+                              fontWeight: 800,
+                              backgroundColor:
+                                currentStatus === 'PENDING_APPROVAL' || bus.approvalStatus === 'PENDING_APPROVAL'
+                                  ? 'rgba(245, 158, 11, 0.2)'
+                                  : currentStatus === 'LIVE'
+                                    ? 'rgba(16, 185, 129, 0.2)'
+                                    : 'rgba(239, 68, 68, 0.2)',
+                              color:
+                                currentStatus === 'PENDING_APPROVAL' || bus.approvalStatus === 'PENDING_APPROVAL'
+                                  ? '#fbbf24'
+                                  : currentStatus === 'LIVE'
+                                    ? '#34d399'
+                                    : '#ef4444',
+                              whiteSpace: 'nowrap'
+                            }}
+                          >
+                            {currentStatus === 'PENDING_APPROVAL' || bus.approvalStatus === 'PENDING_APPROVAL'
+                              ? '⏳ PENDING APPROVAL'
+                              : `● ${currentStatus}`}
+                          </span>
+                          {bus.latestPayment && (
+                            <span style={{ fontSize: '0.68rem', fontWeight: 800, color: bus.latestPayment.status === 'PAID' ? '#34d399' : '#38bdf8' }}>
+                              {bus.latestPayment.status === 'PAID'
+                                ? `✓ PAID ₹${Number(bus.latestPayment.amountPaidInr || 0).toLocaleString('en-IN')}`
+                                : bus.latestPayment.status}
+                              {bus.selectedPlanKey === 'PRO_LETSTRACK' ? ' (+LetsTrack)' : ''}
+                            </span>
+                          )}
+                        </div>
                       </td>
 
                       <td style={{ padding: '0.85rem 1rem', textAlign: 'right' }}>
                         <div style={{ display: 'flex', gap: '0.4rem', justifyContent: 'flex-end', alignItems: 'center', flexWrap: 'wrap' }}>
+                          {(currentStatus === 'PENDING_APPROVAL' || bus.approvalStatus === 'PENDING_APPROVAL' || bus.paymentMode === 'PAID_PENDING_APPROVAL') && (
+                            <button
+                              type="button"
+                              onClick={() => openApprovalModal(bus)}
+                              style={{
+                                padding: '0.34rem 0.65rem',
+                                backgroundColor: '#10b981',
+                                border: 'none',
+                                color: '#ffffff',
+                                borderRadius: '6px',
+                                cursor: 'pointer',
+                                fontSize: '0.74rem',
+                                fontWeight: 900,
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '0.3rem'
+                              }}
+                            >
+                              <CheckCircle2 size={12} /> Approve &amp; Go Live
+                            </button>
+                          )}
+
+                          <button
+                            type="button"
+                            onClick={() => openPayLinkModal(bus)}
+                            title="Generate Branded Pay/Claim Link & Direct Razorpay AutoPay Link"
+                            style={{
+                              padding: '0.32rem 0.6rem',
+                              backgroundColor: 'rgba(245, 158, 11, 0.16)',
+                              border: '1px solid rgba(245, 158, 11, 0.45)',
+                              color: '#fbbf24',
+                              borderRadius: '6px',
+                              cursor: 'pointer',
+                              fontSize: '0.73rem',
+                              fontWeight: 800,
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '0.28rem'
+                            }}
+                          >
+                            <CreditCard size={12} /> Pay Link
+                          </button>
+
                           <button
                             type="button"
                             onClick={() => {
@@ -2299,6 +2522,162 @@ function BusinessesTab({ businesses, setBusinesses, searchQuery, setSearchQuery,
                 style={{ padding: '0.58rem 1.25rem', borderRadius: '9px', border: 'none', backgroundColor: '#f59e0b', color: '#0f172a', fontWeight: 900, fontSize: '0.84rem', cursor: qsSaving ? 'not-allowed' : 'pointer' }}
               >
                 {qsSaving ? 'Saving...' : 'Save Quick Service Partner'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {/* Shareable Payment & Claim Link Generator Modal */}
+      {payLinkTarget && (
+        <div style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(0,0,0,0.75)', backdropFilter: 'blur(5px)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 10000, padding: '1rem' }}>
+          <div style={{ backgroundColor: cardBg, border: cardBorder, borderRadius: '18px', width: '100%', maxWidth: '560px', padding: '1.5rem', color: textMain, display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <div>
+                <h3 style={{ margin: 0, fontSize: '1.12rem', fontWeight: 900, display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+                  <CreditCard size={18} color="#fbbf24" /> Share AutoPay Subscription Link
+                </h3>
+                <div style={{ fontSize: '0.78rem', color: textMuted, marginTop: '0.18rem' }}>{payLinkTarget.name}</div>
+              </div>
+              <button type="button" onClick={() => setPayLinkTarget(null)} style={{ background: 'none', border: 'none', color: textMuted, cursor: 'pointer' }}>
+                <X size={20} />
+              </button>
+            </div>
+
+            <div>
+              <label style={fieldLabelStyle}>Select Package for This Client</label>
+              <select
+                value={payLinkPlanKey}
+                onChange={(e) => {
+                  setPayLinkPlanKey(e.target.value);
+                  setPayLinkData(null);
+                }}
+                style={fieldInputStyle}
+              >
+                <option value="PRO_STANDARD">Package 1: Standard Pro — ₹3,000 One-Time + ₹499/mo AutoPay (No LetsTrack)</option>
+                <option value="PRO_LETSTRACK">Package 2: Pro + LetsTrack — ₹6,000 One-Time + ₹499/mo AutoPay (With LetsTrack)</option>
+              </select>
+            </div>
+
+            {!payLinkData ? (
+              <button
+                type="button"
+                disabled={payLinkLoading}
+                onClick={handleGeneratePayLinks}
+                style={{ padding: '0.78rem 1rem', borderRadius: '10px', border: 'none', backgroundColor: '#2563eb', color: '#ffffff', fontWeight: 800, fontSize: '0.88rem', cursor: payLinkLoading ? 'not-allowed' : 'pointer' }}
+              >
+                {payLinkLoading ? 'Generating Branded & Razorpay Links...' : 'Generate Shareable Pay & AutoPay Links'}
+              </button>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.8rem' }}>
+                <div style={{ padding: '0.85rem', borderRadius: '12px', backgroundColor: inputBg, border: inputBorder }}>
+                  <div style={{ fontSize: '0.72rem', fontWeight: 800, color: '#38bdf8', marginBottom: '0.35rem' }}>1. BRANDED MANACITY CLAIM &amp; PAY LINK (RECOMMENDED)</div>
+                  <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
+                    <input type="text" readOnly value={payLinkData.brandedClaimUrl || ''} style={{ ...fieldInputStyle, fontSize: '0.78rem' }} />
+                    <button
+                      type="button"
+                      onClick={() => navigator.clipboard?.writeText(payLinkData.brandedClaimUrl)}
+                      style={{ padding: '0.5rem 0.75rem', borderRadius: '8px', border: 'none', backgroundColor: '#2563eb', color: '#fff', fontWeight: 700, fontSize: '0.76rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '0.25rem', flexShrink: 0 }}
+                    >
+                      <Copy size={13} /> Copy
+                    </button>
+                  </div>
+                </div>
+
+                {payLinkData.razorpayShortUrl ? (
+                  <div style={{ padding: '0.85rem', borderRadius: '12px', backgroundColor: inputBg, border: '1px solid rgba(16,185,129,0.45)' }}>
+                    <div style={{ fontSize: '0.72rem', fontWeight: 800, color: '#34d399', marginBottom: '0.35rem' }}>2. DIRECT RAZORPAY HOSTED AUTOPAY LINK (rzp.io)</div>
+                    <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
+                      <input type="text" readOnly value={payLinkData.razorpayShortUrl} style={{ ...fieldInputStyle, fontSize: '0.78rem' }} />
+                      <button
+                        type="button"
+                        onClick={() => navigator.clipboard?.writeText(payLinkData.razorpayShortUrl)}
+                        style={{ padding: '0.5rem 0.75rem', borderRadius: '8px', border: 'none', backgroundColor: '#10b981', color: '#fff', fontWeight: 700, fontSize: '0.76rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '0.25rem', flexShrink: 0 }}
+                      >
+                        <Copy size={13} /> Copy
+                      </button>
+                    </div>
+                  </div>
+                ) : payLinkData.razorpayError ? (
+                  <div style={{ fontSize: '0.76rem', color: '#fbbf24' }}>
+                    Note: Direct rzp.io link unavailable ({payLinkData.razorpayError}) — the Branded ManaCity link above works immediately!
+                  </div>
+                ) : null}
+
+                <a
+                  href={`https://wa.me/${(payLinkTarget.whatsAppNumber || payLinkTarget.mobileNumber || '').replace(/\D/g, '').replace(/^(\d{10})$/, '91$1')}?text=${encodeURIComponent(payLinkData.whatsappMessage || '')}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  style={{ padding: '0.78rem 1rem', borderRadius: '10px', backgroundColor: '#16a34a', color: '#ffffff', textDecoration: 'none', fontWeight: 800, fontSize: '0.88rem', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.45rem' }}
+                >
+                  <Send size={15} /> Send Payment Link via WhatsApp
+                </a>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Super Admin Final Approval Gate Modal */}
+      {approvalTarget && (
+        <div style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(0,0,0,0.75)', backdropFilter: 'blur(5px)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 10000, padding: '1rem' }}>
+          <div style={{ backgroundColor: cardBg, border: cardBorder, borderRadius: '18px', width: '100%', maxWidth: '520px', padding: '1.5rem', color: textMain, display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <div>
+                <h3 style={{ margin: 0, fontSize: '1.12rem', fontWeight: 900, display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+                  <ShieldCheck size={18} color="#10b981" /> Super Admin Approval Gate
+                </h3>
+                <div style={{ fontSize: '0.78rem', color: textMuted, marginTop: '0.18rem' }}>{approvalTarget.name}</div>
+              </div>
+              <button type="button" onClick={() => setApprovalTarget(null)} style={{ background: 'none', border: 'none', color: textMuted, cursor: 'pointer' }}>
+                <X size={20} />
+              </button>
+            </div>
+
+            {approvalTarget.latestPayment ? (
+              <div style={{ padding: '0.75rem 0.9rem', borderRadius: '10px', backgroundColor: 'rgba(16,185,129,0.12)', border: '1px solid rgba(16,185,129,0.4)', fontSize: '0.8rem', color: '#34d399', fontWeight: 700 }}>
+                Payment Status: {approvalTarget.latestPayment.status} • Paid ₹{Number(approvalTarget.latestPayment.amountPaidInr || 0).toLocaleString('en-IN')} • {approvalTarget.latestPayment.planTitle || approvalTarget.latestPayment.planKey}
+              </div>
+            ) : (
+              <div style={{ padding: '0.75rem 0.9rem', borderRadius: '10px', backgroundColor: 'rgba(245,158,11,0.12)', border: '1px solid rgba(245,158,11,0.4)', fontSize: '0.8rem', color: '#fbbf24', fontWeight: 700 }}>
+                No Razorpay payment recorded yet — approving here will activate directly without payment.
+              </div>
+            )}
+
+            <div>
+              <label style={fieldLabelStyle}>Package to Activate</label>
+              <select value={approvalPlanKey} onChange={(e) => setApprovalPlanKey(e.target.value)} style={fieldInputStyle}>
+                <option value="PRO_STANDARD">Package 1: Standard Pro (₹3,000 + ₹499/mo — No LetsTrack)</option>
+                <option value="PRO_LETSTRACK">Package 2: Pro + LetsTrack (₹6,000 + ₹499/mo — Auto-Provision LetsTrack)</option>
+              </select>
+            </div>
+
+            <div>
+              <label style={fieldLabelStyle}>Owner Email (Dashboard Login)</label>
+              <input
+                type="email"
+                placeholder="owner@business.com"
+                value={approvalOwnerEmail}
+                onChange={(e) => setApprovalOwnerEmail(e.target.value)}
+                style={fieldInputStyle}
+              />
+            </div>
+
+            <div style={{ display: 'flex', justifyContent: 'space-between', gap: '0.6rem', paddingTop: '0.4rem', borderTop: cardBorder }}>
+              <button
+                type="button"
+                disabled={approvalBusy}
+                onClick={() => handleApprovalAction('REJECT')}
+                style={{ padding: '0.6rem 1rem', borderRadius: '9px', border: '1px solid rgba(239,68,68,0.45)', backgroundColor: 'rgba(239,68,68,0.12)', color: '#f87171', fontWeight: 800, fontSize: '0.82rem', cursor: 'pointer' }}
+              >
+                Reject
+              </button>
+              <button
+                type="button"
+                disabled={approvalBusy}
+                onClick={() => handleApprovalAction('APPROVE')}
+                style={{ flex: 1, padding: '0.65rem 1.2rem', borderRadius: '9px', border: 'none', backgroundColor: '#10b981', color: '#ffffff', fontWeight: 900, fontSize: '0.86rem', cursor: approvalBusy ? 'not-allowed' : 'pointer' }}
+              >
+                {approvalBusy ? 'Approving...' : 'Approve & Go Live Now'}
               </button>
             </div>
           </div>

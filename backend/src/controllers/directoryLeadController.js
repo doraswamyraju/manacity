@@ -63,9 +63,9 @@ exports.searchDirectoryListings = async (req, res) => {
     const { query, category } = req.query;
     const cityStr = (city || 'tirupati').toLowerCase();
 
-    // Query all active BusinessGroups with directoryListing, locations, subscriptions, and services
+    // Query all LIVE BusinessGroups (exclude DISABLED and PENDING_APPROVAL awaiting Super Admin)
     const businessGroups = await prisma.businessGroup.findMany({
-      where: { status: { not: 'DISABLED' } },
+      where: { status: { notIn: ['DISABLED', 'PENDING_APPROVAL'] } },
       include: {
         directoryListing: true,
         locations: true,
@@ -635,7 +635,7 @@ exports.getServiceDetails = async (req, res) => {
     // Fallback: If no direct service link, return all active business groups strictly in this city
     if (vendors.length === 0) {
       const allBgs = await prisma.businessGroup.findMany({
-        where: { status: { not: 'DISABLED' } },
+        where: { status: { notIn: ['DISABLED', 'PENDING_APPROVAL'] } },
         include: {
           directoryListing: true,
           locations: true,
@@ -724,7 +724,7 @@ exports.searchSuggestions = async (req, res) => {
     const cityStr = (city || 'tirupati').toLowerCase();
 
     const allBgs = await prisma.businessGroup.findMany({
-      where: { status: { not: 'DISABLED' } },
+      where: { status: { notIn: ['DISABLED', 'PENDING_APPROVAL'] } },
       include: { directoryListing: true, locations: true }
     });
 

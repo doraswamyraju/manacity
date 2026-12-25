@@ -3,6 +3,80 @@ const bcrypt = require('bcryptjs');
 const { provisionLetsTrackTenant } = require('../services/letsTrackService');
 const prisma = new PrismaClient();
 
+// 1b. PUBLIC: Get Claimable Business Profile Preview & Paid Packages by Slug/ID (for /claim/:slug)
+exports.getClaimableProfileBySlug = async (req, res) => {
+  try {
+    const rawSlug = String(req.params.slug || '').trim().toLowerCase();
+    if (!rawSlug) {
+      return res.status(400).json({ error: 'Business slug is required.' });
+    }
+
+    let bg = null;
+    const dl = await prisma.directoryListing.findFirst({
+      where: { slug: rawSlug },
+      include: { businessGroup: { include: { directoryListing: true, locations: true } } }
+    });
+    if (dl?.businessGroup) bg = dl.businessGroup;
+
+    if (!bg) {
+      const web = await prisma.website.findFirst({
+        where: { subdomain: rawSlug },
+        include: { businessGroup: { include: { directoryListing: true, locations: true } } }
+      });
+      if (web?.businessGroup) bg = web.businessGroup;
+    }
+
+    if (!bg && rawSlug.length === 24) {
+      bg = await prisma.businessGroup.findUnique({
+        where: { id: rawSlug },
+        include: { directoryListing: true, locations: true }
+      }).catch(() => null);
+    }
+
+    if (!bg) {
+      return res.status(404).json({ error: 'Business profile not found.' });
+    }
+
+    const { seedDefaultPaymentPlans } = require('./paymentController');
+    await seedDefaultPaymentPlans();
+
+    const [heldLeadsCount, plans] = await Promise.all([
+      prisma.lead.count({ where: { businessGroupId: bg.id, heldForClaim: true } }).catch(() => 0),
+      prisma.platformPlanPriceConfig.findMany({
+        where: { planKey: { in: ['PRO_STANDARD', 'PRO_LETSTRACK'] }, isActive: true },
+        orderBy: { onboardingFeeInr: 'asc' }
+      })
+    ]);
+
+    return res.json({
+      status: 'success',
+      business: {
+        id: bg.id,
+        name: bg.name,
+        slug: bg.directoryListing?.slug || rawSlug,
+        category: bg.category || bg.directoryListing?.category || 'Local Business',
+        city: bg.city || bg.locations?.[0]?.city || 'tirupati',
+        address: bg.address || bg.locations?.[0]?.address || '',
+        logoUrl: bg.logoUrl || null,
+        coverImageUrl: bg.coverImageUrl || null,
+        rating: bg.googleRating ?? 4.9,
+        reviewCount: bg.googleReviewCount ?? 0,
+        googlePlaceId: bg.googlePlaceId || null,
+        isAllotted: bg.isAllotted !== false,
+        claimStatus: bg.claimStatus || (bg.isAllotted === false ? 'UNCLAIMED' : 'CLAIMED'),
+        approvalStatus: bg.approvalStatus || 'APPROVED',
+        selectedPlanKey: bg.selectedPlanKey || 'PRO_STANDARD',
+        paymentMode: bg.paymentMode || 'REQUIRED',
+        heldLeadsCount
+      },
+      plans
+    });
+  } catch (error) {
+    console.error('Get claimable profile error:', error);
+    return res.status(500).json({ error: 'Failed to load business profile.' });
+  }
+};
+
 // 1. Check if business already exists in ManaCity DB by googlePlaceId or businessGroupId
 exports.checkBusinessExists = async (req, res) => {
   try {
@@ -329,12 +403,17 @@ exports.verifyClaimRequest = async (req, res) => {
 
     let updatedBusiness = null;
     if (targetGroup) {
+      const includesLetsTrack = targetGroup.selectedPlanKey === 'PRO_LETSTRACK' || Boolean(targetGroup.hasLetsTrackAddon);
       updatedBusiness = await prisma.businessGroup.update({
         where: { id: targetGroup.id },
         data: {
           ownerId: resolvedOwnerId,
+          status: 'LIVE',
+          approvalStatus: 'APPROVED',
           isAllotted: true,
           claimStatus: 'CLAIMED',
+          paymentMode: targetGroup.paymentMode === 'PAID_PENDING_APPROVAL' ? 'PAID_APPROVED' : (targetGroup.paymentMode || 'BYPASSED'),
+          hasLetsTrackAddon: includesLetsTrack,
           // Reset any stale LetsTrack binding before re-provisioning for verified client
           letsTrackApiKey: null,
           letsTrackTenantId: null
@@ -345,6 +424,12 @@ exports.verifyClaimRequest = async (req, res) => {
         }
       });
 
+      // Activate paid subscription upon Super Admin claim approval
+      await prisma.subscription.updateMany({
+        where: { businessGroupId: targetGroup.id, status: 'TRIAL' },
+        data: { status: 'ACTIVE', hasLetsTrack: includesLetsTrack }
+      }).catch(() => {});
+
       if (releaseHeldLeads) {
         await prisma.lead.updateMany({
           where: { businessGroupId: targetGroup.id, heldForClaim: true },
@@ -352,7 +437,8 @@ exports.verifyClaimRequest = async (req, res) => {
         }).catch(() => {});
       }
 
-      if (updatedBusiness.owner && updatedBusiness.owner.role !== 'SUPER_ADMIN') {
+      // Provision isolated LetsTrack tenant strictly for PRO_LETSTRACK (₹6,000 + ₹499/mo) package
+      if (includesLetsTrack && updatedBusiness.owner && updatedBusiness.owner.role !== 'SUPER_ADMIN') {
         provisionLetsTrackTenant({
           businessGroupId: updatedBusiness.id,
           businessGroup: updatedBusiness,

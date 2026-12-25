@@ -55,7 +55,12 @@ model BusinessGroup {
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
 
-  status          String   @default("LIVE") // LIVE, DISABLED, PENDING
+  status          String   @default("LIVE") // LIVE, PENDING_APPROVAL, DISABLED
+  approvalStatus  String   @default("APPROVED") // PENDING_APPROVAL, APPROVED, REJECTED
+  selectedPlanKey String?  // PRO_STANDARD (₹3000+499) or PRO_LETSTRACK (₹6000+499)
+  paymentMode     String   @default("BYPASSED") // REQUIRED, PAID_PENDING_APPROVAL, PAID_APPROVED, BYPASSED
+  hasLetsTrackAddon Boolean @default(false) // true ONLY on PRO_LETSTRACK package
+  quickServiceRequestStatus String? // PENDING, APPROVED, REJECTED
   category        String?
   isAllotted      Boolean  @default(true)     // false when created by Super Admin before allotting to client
   claimStatus     String   @default("CLAIMED") // UNCLAIMED, CLAIM_PENDING, CLAIMED
@@ -234,6 +239,7 @@ model Subscription {
   advancedBuilderPlan    String?            // 'ANNUAL' or 'LIFETIME'
   builderExpiresAt       DateTime?
   hasLiveTracking        Boolean            @default(false)
+  hasLetsTrack           Boolean            @default(false) // Included ONLY in PRO_LETSTRACK (₹6000 + ₹499/mo)
   liveTrackingPlan       String?            // 'MONTHLY', 'ANNUAL', or 'LIFETIME'
   liveTrackingExpiresAt  DateTime?
   // Razorpay AutoPay Mandate Tracking

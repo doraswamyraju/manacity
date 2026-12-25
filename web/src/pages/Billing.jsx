@@ -207,14 +207,16 @@ function Billing({ onBack }) {
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '1.25rem', marginBottom: '2.5rem' }}>
         {plans.map((plan) => {
-          const isFreePlan = plan.planKey === 'FREE';
-          const isAutoPay = !isFreePlan && plan.billingMode !== 'ONE_TIME';
+          const isLetsTrack = plan.planKey === 'PRO_LETSTRACK';
           const isBusy = processingPlanKey === plan.planKey;
           const nextChargeDate = formatNextMonthDate(plan.deferFirstChargeMonths ?? 1);
           const todayFee = Number(plan.onboardingFeeInr || 0);
-          const monthlyFee = Number(plan.priceInr || 0);
-          const isCurrentFree = isFreePlan && (!subscription || subscription.tier === 'FREE');
-          const isCurrentPro = !isFreePlan && subscription && subscription.tier !== 'FREE' && subscription.status === 'ACTIVE';
+          const monthlyFee = Number(plan.priceInr || 499);
+          const isCurrentActive =
+            subscription &&
+            subscription.status === 'ACTIVE' &&
+            subscription.tier !== 'FREE' &&
+            (isLetsTrack ? Boolean(subscription.hasLetsTrack) : !subscription.hasLetsTrack);
 
           return (
             <div
@@ -224,13 +226,13 @@ function Billing({ onBack }) {
                 display: 'flex',
                 flexDirection: 'column',
                 justifyContent: 'space-between',
-                border: !isFreePlan ? '2px solid #10b981' : '1px solid var(--glass-border)',
+                border: isLetsTrack ? '2px solid #10b981' : '1px solid var(--glass-border)',
                 gap: '1rem'
               }}
             >
               <div>
-                <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.7rem', fontWeight: 900, padding: '0.2rem 0.6rem', borderRadius: '8px', backgroundColor: isFreePlan ? 'rgba(148,163,184,0.16)' : 'rgba(16,185,129,0.14)', color: isFreePlan ? 'var(--text-muted)' : '#10b981', marginBottom: '0.65rem' }}>
-                  <Zap size={12} /> {isFreePlan ? 'BASIC PROFILE ONLY' : 'ALL FEATURES • UPI / CARD AUTOPAY'}
+                <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.7rem', fontWeight: 900, padding: '0.2rem 0.6rem', borderRadius: '8px', backgroundColor: isLetsTrack ? 'rgba(16,185,129,0.14)' : 'rgba(56,189,248,0.14)', color: isLetsTrack ? '#10b981' : '#38bdf8', marginBottom: '0.65rem' }}>
+                  <Zap size={12} /> {isLetsTrack ? 'PACKAGE 2 • INCLUDES LETSTRACK' : 'PACKAGE 1 • STANDARD PRO (NO LETSTRACK)'}
                 </div>
 
                 <h4 style={{ fontSize: '1.22rem', fontWeight: 900, margin: '0 0 0.35rem', color: 'var(--text-primary)' }}>
@@ -244,91 +246,58 @@ function Billing({ onBack }) {
 
                 {/* Clear Day-1 vs Monthly Schedule Box */}
                 <div style={{ padding: '0.9rem', borderRadius: '12px', backgroundColor: 'rgba(15, 23, 42, 0.35)', border: '1px solid var(--glass-border)', marginBottom: '1rem' }}>
-                  {isFreePlan ? (
-                    <>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
-                        <span style={{ fontSize: '0.78rem', color: 'var(--text-muted)', fontWeight: 700 }}>Price:</span>
-                        <span style={{ fontSize: '1.5rem', fontWeight: 900, color: 'var(--text-primary)' }}>₹0</span>
-                      </div>
-                      <div style={{ marginTop: '0.45rem', fontSize: '0.74rem', color: 'var(--text-muted)' }}>
-                        Includes business profile only. Click-to-Call, WhatsApp, Live Chat &amp; Leads CRM require Pro.
-                      </div>
-                    </>
-                  ) : (
-                    <>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
-                        <span style={{ fontSize: '0.76rem', color: 'var(--text-muted)', fontWeight: 700 }}>One-Time Onboarding Fee:</span>
-                        <span style={{ fontSize: '1.5rem', fontWeight: 900, color: 'var(--text-primary)' }}>₹{todayFee.toLocaleString('en-IN')}</span>
-                      </div>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginTop: '0.35rem' }}>
-                        <span style={{ fontSize: '0.76rem', color: 'var(--text-muted)', fontWeight: 700 }}>Monthly AutoPay:</span>
-                        <span style={{ fontSize: '1.05rem', fontWeight: 800, color: '#10b981' }}>₹{monthlyFee.toLocaleString('en-IN')}/month</span>
-                      </div>
-                      <div style={{ marginTop: '0.5rem', paddingTop: '0.45rem', borderTop: '1px dashed var(--glass-border)', fontSize: '0.74rem', color: '#38bdf8', display: 'flex', alignItems: 'center', gap: '0.35rem', fontWeight: 700 }}>
-                        <Calendar size={13} /> 1st monthly auto-debit starts on {nextChargeDate}
-                      </div>
-                    </>
-                  )}
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
+                    <span style={{ fontSize: '0.76rem', color: 'var(--text-muted)', fontWeight: 700 }}>One-Time Onboarding Fee:</span>
+                    <span style={{ fontSize: '1.5rem', fontWeight: 900, color: 'var(--text-primary)' }}>₹{todayFee.toLocaleString('en-IN')}</span>
+                  </div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginTop: '0.35rem' }}>
+                    <span style={{ fontSize: '0.76rem', color: 'var(--text-muted)', fontWeight: 700 }}>Monthly AutoPay:</span>
+                    <span style={{ fontSize: '1.05rem', fontWeight: 800, color: '#10b981' }}>₹{monthlyFee.toLocaleString('en-IN')}/month</span>
+                  </div>
+                  <div style={{ marginTop: '0.5rem', paddingTop: '0.45rem', borderTop: '1px dashed var(--glass-border)', fontSize: '0.74rem', color: '#38bdf8', display: 'flex', alignItems: 'center', gap: '0.35rem', fontWeight: 700 }}>
+                    <Calendar size={13} /> 1st monthly auto-debit starts on {nextChargeDate}
+                  </div>
                 </div>
 
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem', fontSize: '0.84rem', color: 'var(--text-secondary)' }}>
                   {(plan.features || []).map((feat, idx) => (
                     <span key={idx} style={{ display: 'flex', alignItems: 'flex-start', gap: '0.45rem' }}>
-                      <Check size={15} style={{ color: isFreePlan ? '#94a3b8' : '#10b981', marginTop: '2px', flexShrink: 0 }} />
+                      <Check size={15} style={{ color: '#10b981', marginTop: '2px', flexShrink: 0 }} />
                       <span>{feat}</span>
                     </span>
                   ))}
                 </div>
               </div>
 
-              {isFreePlan ? (
-                <div
-                  style={{
-                    width: '100%',
-                    padding: '0.78rem 1rem',
-                    borderRadius: '11px',
-                    border: '1px solid var(--glass-border)',
-                    backgroundColor: 'rgba(148,163,184,0.1)',
-                    color: 'var(--text-secondary)',
-                    fontWeight: 800,
-                    fontSize: '0.86rem',
-                    textAlign: 'center',
-                    boxSizing: 'border-box'
-                  }}
-                >
-                  {isCurrentFree ? 'Current Active Plan (Free)' : 'Included in Pro'}
-                </div>
-              ) : (
-                <button
-                  type="button"
-                  disabled={isBusy || !razorpayReady || isCurrentPro}
-                  onClick={() => handleActivatePlan(plan)}
-                  style={{
-                    width: '100%',
-                    padding: '0.85rem 1rem',
-                    borderRadius: '11px',
-                    border: 'none',
-                    backgroundColor: isCurrentPro ? '#16a34a' : !razorpayReady ? '#475569' : '#2563eb',
-                    color: '#ffffff',
-                    fontWeight: 800,
-                    fontSize: '0.9rem',
-                    cursor: isBusy || !razorpayReady || isCurrentPro ? 'not-allowed' : 'pointer',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: '0.45rem'
-                  }}
-                >
-                  <CreditCard size={16} />
-                  {isCurrentPro
-                    ? 'ManaCity Pro Active'
-                    : !razorpayReady
-                      ? 'Razorpay Setup Pending'
-                      : isBusy
-                        ? 'Opening Razorpay...'
-                        : `Pay ₹${todayFee.toLocaleString('en-IN')} & Activate Pro AutoPay`}
-                </button>
-              )}
+              <button
+                type="button"
+                disabled={isBusy || !razorpayReady || isCurrentActive}
+                onClick={() => handleActivatePlan(plan)}
+                style={{
+                  width: '100%',
+                  padding: '0.85rem 1rem',
+                  borderRadius: '11px',
+                  border: 'none',
+                  backgroundColor: isCurrentActive ? '#16a34a' : !razorpayReady ? '#475569' : isLetsTrack ? '#10b981' : '#2563eb',
+                  color: '#ffffff',
+                  fontWeight: 800,
+                  fontSize: '0.9rem',
+                  cursor: isBusy || !razorpayReady || isCurrentActive ? 'not-allowed' : 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: '0.45rem'
+                }}
+              >
+                <CreditCard size={16} />
+                {isCurrentActive
+                  ? 'Active Package'
+                  : !razorpayReady
+                    ? 'Razorpay Setup Pending'
+                    : isBusy
+                      ? 'Opening Razorpay...'
+                      : `Pay ₹${todayFee.toLocaleString('en-IN')} & Activate AutoPay`}
+              </button>
             </div>
           );
         })}
