@@ -16,6 +16,8 @@ import {
   HeartPulse
 } from 'lucide-react';
 import * as Sections from './WebsiteSections';
+import BlockRenderer from '../builder/BlockRenderer.jsx';
+import { default3999Blocks } from '../builder/masterRegistry.jsx';
 
 export default function PublicBusinessWebsite() {
   const { subdomain, slug } = useParams();
@@ -222,12 +224,34 @@ export default function PublicBusinessWebsite() {
 
 
 
-      {/* Main Dynamic Engine Rendering - 100% IDENTICAL to WebsiteBuilder Preview */}
+      {/* Main Dynamic Engine Rendering - uses Project 3999 BlockRenderer when a section specifies settings.blockKey */}
       <main style={themeVars}>
         {activeSections
           .filter(sec => sec.enabled !== false)
           .map(sec => {
             const settings = sec.settings || {};
+            if (settings.blockKey || settings.variant) {
+              const blockDef = default3999Blocks.find(
+                (b) => b.blockKey === settings.blockKey || b.variant === settings.variant
+              );
+              if (blockDef) {
+                return (
+                  <BlockRenderer
+                    key={sec.type}
+                    blockDef={blockDef}
+                    content={settings.content || blockDef.defaultData}
+                    previewMode="desktop"
+                    branding={{
+                      business_name: bg.name,
+                      companyName: bg.name,
+                      phone_number: bg.mobileNumber,
+                      email: bg.email,
+                      logo_url: bg.logoUrl
+                    }}
+                  />
+                );
+              }
+            }
             if (sec.type === 'HEADER') return <Sections.HeaderSection key={sec.type} businessGroup={bg} settings={settings} theme={theme} />;
             if (sec.type === 'HERO') return <Sections.HeroSection key={sec.type} businessGroup={bg} settings={settings} theme={theme} />;
             if (sec.type === 'FEATURES') return <Sections.FeaturesSection key={sec.type} businessGroup={bg} settings={settings} theme={theme} />;

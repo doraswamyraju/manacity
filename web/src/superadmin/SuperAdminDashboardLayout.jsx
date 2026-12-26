@@ -262,8 +262,17 @@ function SuperAdminDashboardLayout({ user, onLogout }) {
           toggleTheme={toggleTheme}
         />
 
-        {/* 3. SPA Content View */}
-        <main style={{ flex: 1, padding: '2rem', maxWidth: '1200px', width: '100%', margin: '0 auto' }}>
+        {/* 3. SPA Content View (Full width for Website Builder Studio) */}
+        <main
+          style={{
+            flex: 1,
+            padding: activeTab.startsWith('website-') || activeTab === 'library-blocks' ? '1.5rem 2rem' : '2rem',
+            maxWidth: activeTab.startsWith('website-') || activeTab === 'library-blocks' ? '100%' : '1200px',
+            width: '100%',
+            margin: '0 auto',
+            boxSizing: 'border-box'
+          }}
+        >
           
           {error && (
             <div style={{ backgroundColor: 'rgba(239, 68, 68, 0.1)', border: '1px solid #ef4444', color: '#ef4444', padding: '0.75rem 1rem', borderRadius: '8px', marginBottom: '1.5rem' }}>
@@ -328,20 +337,21 @@ function SuperAdminDashboardLayout({ user, onLogout }) {
               {activeTab === 'library-tags' && <TagsLabelsTab theme={theme} />}
               {activeTab === 'library-units' && <UnitsPricingTab theme={theme} />}
               {activeTab === 'library-media' && <MediaLibraryTab theme={theme} />}
-              {activeTab === 'library-blocks' && <WebsiteBlocksTab theme={theme} />}
 
-              {/* Dedicated Website Builder Studio (Project 3999) */}
-              {(activeTab === 'website-builder' || activeTab === 'website-studio-composer') && (
-                <WebsiteStudioTab theme={theme} initialSubTab="composer" />
+              {/* Dedicated Website Builder Studio (Project 3999) — full-width control hub */}
+              {(activeTab === 'website-builder' ||
+                activeTab === 'website-studio-catalog' ||
+                activeTab === 'website-studio-composer' ||
+                activeTab === 'website-studio-library' ||
+                activeTab === 'website-studio-sandbox' ||
+                activeTab === 'library-blocks') && (
+                <WebsiteStudioTab theme={theme} initialSubTab="catalog" />
               )}
-              {activeTab === 'website-studio-library' && (
-                <WebsiteStudioTab theme={theme} initialSubTab="library" />
+              {activeTab === 'website-studio-templates' && (
+                <WebsiteStudioTab theme={theme} initialSubTab="templates" />
               )}
-              {activeTab === 'website-studio-sandbox' && (
-                <WebsiteStudioTab theme={theme} initialSubTab="sandbox" />
-              )}
-              {activeTab === 'website-studio-businesses' && (
-                <WebsiteStudioTab theme={theme} initialSubTab="businesses" />
+              {(activeTab === 'website-studio-access' || activeTab === 'website-studio-businesses') && (
+                <WebsiteStudioTab theme={theme} initialSubTab="access" />
               )}
 
               {/* LMS Submodules */}

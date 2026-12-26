@@ -1212,7 +1212,7 @@ exports.upsertSubscriptionPlan = async (req, res) => {
 // 9. SUPER ADMIN DYNAMIC WEBSITE BLOCK & LAYOUT LIBRARY MANAGEMENT
 // ========================================================================
 
-// 9a. Get all website blocks (with optional category filter)
+// 9a. Get all website blocks (with optional category filter) + usage analytics
 exports.getWebsiteBlocks = async (req, res) => {
   try {
     const { category, status } = req.query;
@@ -1220,15 +1220,98 @@ exports.getWebsiteBlocks = async (req, res) => {
     if (category && category !== 'ALL') filter.category = category.toUpperCase();
     if (status && status !== 'ALL') filter.status = status.toUpperCase();
 
-    const blocks = await prisma.websiteBlockLibrary.findMany({
-      where: filter,
-      orderBy: [{ category: 'asc' }, { sortOrder: 'asc' }]
-    });
+    const [blocks, allSections, totalBuilderBusinesses] = await Promise.all([
+      prisma.websiteBlockLibrary.findMany({
+        where: filter,
+        orderBy: [{ category: 'asc' }, { sortOrder: 'asc' }]
+      }),
+      prisma.websiteSection.findMany({
+        where: { enabled: true },
+        select: { settings: true }
+      }).catch(() => []),
+      prisma.subscription.count({
+        where: { status: 'ACTIVE', hasAdvancedBuilder: true }
+      }).catch(() => 0)
+    ]);
 
-    res.json({ status: 'success', count: blocks.length, blocks });
+    const usageStats = {};
+    for (const sec of allSections) {
+      const bk = sec?.settings?.blockKey;
+      if (bk && typeof bk === 'string') {
+        usageStats[bk] = (usageStats[bk] || 0) + 1;
+      }
+    }
+
+    res.json({
+      status: 'success',
+      count: blocks.length,
+      blocks,
+      usageStats,
+      totalBuilderBusinesses
+    });
   } catch (error) {
     console.error('Error fetching website blocks:', error);
     res.status(500).json({ error: 'Failed to fetch block library.' });
+  }
+};
+
+// 9a-ii. Quick-update block tier, status, or sortOrder by blockKey (auto-creates record if missing)
+exports.updateWebsiteBlockQuick = async (req, res) => {
+  try {
+    const rawKey = String(req.params.blockKey || '').trim().toLowerCase().replace(/[^a-z0-9_-]/g, '');
+    if (!rawKey) {
+      return res.status(400).json({ error: 'blockKey is required.' });
+    }
+
+    const { isPremium, status, sortOrder, category, name, description, defaultProps, previewImgUrl } = req.body;
+
+    const updateData = {};
+    if (isPremium !== undefined) updateData.isPremium = Boolean(isPremium);
+    if (status !== undefined) {
+      const cleanStatus = String(status).toUpperCase();
+      if (!['ACTIVE', 'DRAFT', 'ARCHIVED'].includes(cleanStatus)) {
+        return res.status(400).json({ error: 'Invalid status. Use ACTIVE, DRAFT, or ARCHIVED.' });
+      }
+      updateData.status = cleanStatus;
+    }
+    if (sortOrder !== undefined) updateData.sortOrder = Number(sortOrder) || 0;
+    if (category !== undefined) updateData.category = String(category).toUpperCase();
+    if (name !== undefined) updateData.name = String(name).trim();
+    if (description !== undefined) updateData.description = description;
+    if (defaultProps !== undefined) updateData.defaultProps = defaultProps;
+    if (previewImgUrl !== undefined) updateData.previewImgUrl = previewImgUrl;
+
+    const existing = await prisma.websiteBlockLibrary.findUnique({ where: { blockKey: rawKey } });
+    let savedBlock;
+    if (existing) {
+      savedBlock = await prisma.websiteBlockLibrary.update({
+        where: { blockKey: rawKey },
+        data: updateData
+      });
+    } else {
+      if (!category || !name) {
+        return res.status(400).json({ error: 'category and name are required when initializing a block record.' });
+      }
+      savedBlock = await prisma.websiteBlockLibrary.create({
+        data: {
+          blockKey: rawKey,
+          category: String(category).toUpperCase(),
+          name: String(name).trim(),
+          description: description || null,
+          defaultProps: defaultProps || {},
+          previewImgUrl: previewImgUrl || null,
+          isPremium: isPremium !== undefined ? Boolean(isPremium) : false,
+          status: updateData.status || 'ACTIVE',
+          sortOrder: sortOrder !== undefined ? Number(sortOrder) || 0 : 0,
+          createdById: req.user?.id || null
+        }
+      });
+    }
+
+    res.json({ status: 'success', block: savedBlock });
+  } catch (error) {
+    console.error('Quick update website block error:', error);
+    res.status(500).json({ error: 'Failed to update block.' });
   }
 };
 

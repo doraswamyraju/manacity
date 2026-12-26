@@ -76,15 +76,14 @@ function SuperAdminSidebar({
     { id: 'referrals-admin', label: 'Referral Program', icon: Share2, badge: 'PRO', color: '#34d399' },
     {
       id: 'website-builder',
-      label: 'Website Builder Studio',
+      label: 'Website Builder',
       icon: Compass,
       color: '#818cf8',
       badge: '3999',
       subItems: [
-        { id: 'website-studio-composer', label: '3-Column Studio', icon: Compass },
-        { id: 'website-studio-library', label: 'Component Tiers', icon: Layers },
-        { id: 'website-studio-sandbox', label: 'Code & Props Sandbox', icon: Code2 },
-        { id: 'website-studio-businesses', label: 'Builder Permissions', icon: Users }
+        { id: 'website-studio-catalog', label: 'Blocks Catalog', icon: Layers },
+        { id: 'website-studio-templates', label: 'Starter Templates', icon: Sparkles },
+        { id: 'website-studio-access', label: 'Access & Plans', icon: ShieldCheck }
       ]
     },
     {
@@ -101,8 +100,7 @@ function SuperAdminSidebar({
         { id: 'library-attributes', label: 'Attributes', icon: Settings },
         { id: 'library-tags', label: 'Tags & Labels', icon: FileText },
         { id: 'library-units', label: 'Units & Pricing', icon: CreditCard },
-        { id: 'library-media', label: 'Media Library', icon: List },
-        { id: 'library-blocks', label: 'Website Blocks & Layouts', icon: Layers }
+        { id: 'library-media', label: 'Media Library', icon: List }
       ]
     },
     {

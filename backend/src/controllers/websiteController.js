@@ -193,9 +193,16 @@ exports.getWebsite = async (req, res) => {
       }
     }
 
+    const activeSub = await prisma.subscription.findFirst({
+      where: { businessGroupId, status: 'ACTIVE' },
+      orderBy: { createdAt: 'desc' }
+    });
+
     res.json({
       status: 'success',
-      website
+      website,
+      businessGroup: website?.businessGroup || businessGroup,
+      hasAdvancedBuilder: Boolean(activeSub?.hasAdvancedBuilder)
     });
   } catch (error) {
     console.error('Fetch website configuration error:', error);
@@ -383,7 +390,7 @@ exports.saveWebsiteSections = async (req, res) => {
     const businessGroup = await resolveBusinessGroupForRequest(req, res);
     if (!businessGroup) return;
 
-    const { sections } = req.body; // array of sections
+    const { sections, replaceAll = true } = req.body; // array of sections
 
     if (!sections || !Array.isArray(sections)) {
       return res.status(400).json({ error: 'Sections array is required.' });
@@ -458,13 +465,15 @@ exports.saveWebsiteSections = async (req, res) => {
         });
       }
 
-      // 2. Disable obsolete sections no longer in the submitted payload
-      for (const existingSec of website.sections) {
-        if (!validSubmittedTypes.has(existingSec.type)) {
-          await tx.websiteSection.update({
-            where: { id: existingSec.id },
-            data: { enabled: false }
-          });
+      // 2. Disable obsolete sections no longer in the submitted payload (only when full replace)
+      if (replaceAll !== false) {
+        for (const existingSec of website.sections) {
+          if (!validSubmittedTypes.has(existingSec.type)) {
+            await tx.websiteSection.update({
+              where: { id: existingSec.id },
+              data: { enabled: false }
+            });
+          }
         }
       }
     });

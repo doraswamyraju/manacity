@@ -1,721 +1,1074 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import axios from 'axios';
 import {
-  Compass,
-  Layers,
-  Code2,
-  Users,
-  Sparkles,
+  Search,
   Lock,
   Unlock,
   CheckCircle,
-  AlertCircle,
+  AlertTriangle,
   Eye,
   Sliders,
-  Check,
-  Search,
-  Filter,
-  Save,
-  RotateCcw,
-  Smartphone,
-  Monitor,
-  ExternalLink,
+  LayoutGrid,
+  List as ListIcon,
+  Plus,
+  Layers,
   ShieldCheck,
-  Zap,
-  HelpCircle,
-  ChevronRight
+  Sparkles,
+  Users,
+  RefreshCw,
+  Edit3
 } from 'lucide-react';
-import { default3999Blocks } from '../builder/masterRegistry.jsx';
+import {
+  mergeBlocksWithDb,
+  mergeTemplatesWithDb
+} from '../builder/masterRegistry.jsx';
 import BlockRenderer from '../builder/BlockRenderer.jsx';
-import FocusCustomizer from '../builder/FocusCustomizer.jsx';
-import LivePreviewPane from '../builder/LivePreviewPane.jsx';
-import SectionNavbar from '../builder/SectionNavbar.jsx';
+import BlockInspectorView from './website-studio/BlockInspectorView.jsx';
+import TemplateComposerModal from './website-studio/TemplateComposerModal.jsx';
 
-export default function WebsiteStudioTab({ theme = 'dark', initialSubTab = 'composer' }) {
+const CATEGORIES = ['ALL', 'HEADER', 'HERO', 'ABOUT', 'SERVICES'];
+
+function ScaledBlockThumbnail({ blockDef }) {
+  return (
+    <div
+      style={{
+        position: 'relative',
+        width: '100%',
+        height: '150px',
+        overflow: 'hidden',
+        backgroundColor: '#f8fafc',
+        borderBottom: '1px solid rgba(148,163,184,0.2)'
+      }}
+    >
+      <div
+        style={{
+          width: '1280px',
+          minHeight: '500px',
+          transform: 'scale(0.28)',
+          transformOrigin: 'top left',
+          pointerEvents: 'none',
+          backgroundColor: '#ffffff',
+          color: '#0f172a'
+        }}
+      >
+        <BlockRenderer
+          blockDef={blockDef}
+          content={blockDef.defaultData}
+          previewMode="desktop"
+          isPreview={true}
+        />
+      </div>
+    </div>
+  );
+}
+
+export default function WebsiteStudioTab({ theme = 'dark', initialSubTab = 'catalog' }) {
   const isDark = theme === 'dark';
 
-  // Top Sub-Tabs: 'composer' | 'library' | 'sandbox' | 'businesses'
-  const [activeSubTab, setActiveSubTab] = useState(initialSubTab);
+  // Map legacy tab names cleanly
+  const normalizedView =
+    initialSubTab === 'templates'
+      ? 'templates'
+      : initialSubTab === 'access' || initialSubTab === 'businesses'
+        ? 'access'
+        : 'catalog';
 
-  // Studio Composer State
-  const [activeSection, setActiveSection] = useState('HEADER');
-  const [searchQuery, setSearchQuery] = useState('');
-  const [filterTier, setFilterTier] = useState('ALL');
+  // Palette matching Super Admin shell Light/Dark mode
+  const cardBg = isDark ? '#0f172a' : '#ffffff';
+  const subtleBg = isDark ? '#020617' : '#f8fafc';
+  const borderCol = isDark ? '#1e293b' : '#e2e8f0';
+  const textMain = isDark ? '#f8fafc' : '#0f172a';
+  const textMuted = isDark ? '#94a3b8' : '#64748b';
+  const inputBg = isDark ? '#0b1220' : '#ffffff';
+  const inputBorder = isDark ? '#334155' : '#cbd5e1';
 
-  // Blocks Catalog State
-  const [allBlocks, setAllBlocks] = useState(default3999Blocks);
-  const [selectedBlocks, setSelectedBlocks] = useState({
-    header: default3999Blocks.find(b => b.blockKey === 'header-1'),
-    hero: default3999Blocks.find(b => b.blockKey === 'hero-1'),
-    aboutUs: default3999Blocks.find(b => b.blockKey === 'about-1'),
-    services: default3999Blocks.find(b => b.blockKey === 'services-1')
-  });
-
-  const [focusingBlock, setFocusingBlock] = useState(null);
-
-  // Sandbox State
-  const [sandboxBlockKey, setSandboxBlockKey] = useState('header-1');
-  const [sandboxPropsJson, setSandboxPropsJson] = useState('{\n  "companyName": "Custom ManaCity Preview",\n  "phoneNumber": "+91 87907 91101"\n}');
-  const [sandboxParsedProps, setSandboxParsedProps] = useState({ companyName: "Custom ManaCity Preview", phoneNumber: "+91 87907 91101" });
-  const [sandboxError, setSandboxError] = useState('');
-
-  const sandboxCurrentBlock = useMemo(
-    () => allBlocks.find(b => b.blockKey === sandboxBlockKey) || allBlocks[0] || null,
-    [allBlocks, sandboxBlockKey]
-  );
-
-  // Sync sub-tab when navigated from SuperAdminSidebar
-  useEffect(() => {
-    setActiveSubTab(initialSubTab);
-  }, [initialSubTab]);
-
-  // Business Permissions State
+  // Data state
+  const [dbBlocks, setDbBlocks] = useState([]);
+  const [usageStats, setUsageStats] = useState({});
+  const [totalBuilderBusinesses, setTotalBuilderBusinesses] = useState(0);
   const [businesses, setBusinesses] = useState([]);
-  const [loadingBusinesses, setLoadingBusinesses] = useState(false);
-  const [businessSearch, setBusinessSearch] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
 
-  // Global Notification
-  const [feedback, setFeedback] = useState(null);
+  // Filter / UI state
+  const [categoryFilter, setCategoryFilter] = useState('ALL');
+  const [tierFilter, setTierFilter] = useState('ALL');
+  const [statusFilter, setStatusFilter] = useState('ALL');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [viewMode, setViewMode] = useState('grid'); // 'grid' | 'table'
+  const [businessSearch, setBusinessSearch] = useState('');
+  const [businessFilter, setBusinessFilter] = useState('ALL');
+
+  // Dedicated Inspector & Full-Screen Composer states
+  const [inspectingBlock, setInspectingBlock] = useState(null);
+  const [composerModal, setComposerModal] = useState(null); // { mode: 'preview' | 'template', template? }
+  const [toast, setToast] = useState(null);
+
+  const showToast = (message, type = 'success') => {
+    setToast({ message, type });
+    setTimeout(() => setToast(null), 3200);
+  };
 
   useEffect(() => {
-    fetchDbBlocks();
-    fetchBusinesses();
+    loadAll();
   }, []);
 
-  const fetchDbBlocks = async () => {
+  const loadAll = async () => {
+    setLoading(true);
     try {
-      const res = await axios.get('/api/admin/website-blocks');
-      if (res.data?.blocks && res.data.blocks.length > 0) {
-        const dbBlocks = res.data.blocks;
-        setAllBlocks(prev =>
-          prev.map(b => {
-            const match = dbBlocks.find(db => db.blockKey === b.blockKey);
-            if (match) {
-              return {
-                ...b,
-                isPremium: match.isPremium,
-                defaultData: { ...(b.defaultData || {}), ...(match.defaultProps || {}) }
-              };
-            }
-            return b;
-          })
-        );
-      }
-    } catch (err) {
-      console.warn('Block library fetch error:', err);
-    }
-  };
-
-  const fetchBusinesses = async () => {
-    setLoadingBusinesses(true);
-    try {
-      const res = await axios.get('/api/admin/businesses');
-      if (res.data?.businesses) {
-        setBusinesses(res.data.businesses);
-      }
-    } catch (err) {
-      console.warn('Businesses fetch error:', err);
+      const [blocksRes, bizRes] = await Promise.all([
+        axios.get('/api/admin/website-blocks').catch(() => ({ data: {} })),
+        axios.get('/api/admin/businesses').catch(() => ({ data: {} }))
+      ]);
+      setDbBlocks(blocksRes.data?.blocks || []);
+      setUsageStats(blocksRes.data?.usageStats || {});
+      setTotalBuilderBusinesses(blocksRes.data?.totalBuilderBusinesses || 0);
+      setBusinesses(bizRes.data?.businesses || []);
     } finally {
-      setLoadingBusinesses(false);
+      setLoading(false);
     }
   };
 
-  const handleTogglePremium = async (blockDef) => {
-    const updatedStatus = !blockDef.isPremium;
-    setAllBlocks(prev =>
-      prev.map(b => b.blockKey === blockDef.blockKey ? { ...b, isPremium: updatedStatus } : b)
-    );
+  const allBlocks = useMemo(() => mergeBlocksWithDb(dbBlocks, { includeDrafts: true }), [dbBlocks]);
+  const allTemplates = useMemo(() => mergeTemplatesWithDb(dbBlocks), [dbBlocks]);
 
-    try {
-      await axios.patch(`/api/admin/website-blocks/${blockDef.blockKey}/tier`, {
-        isPremium: updatedStatus
-      });
-      setFeedback({
-        type: 'success',
-        message: `${blockDef.name} marked as ${updatedStatus ? 'PRO (PAID)' : 'FREE TIER'}`
-      });
-      setTimeout(() => setFeedback(null), 3000);
-    } catch (err) {
-      console.error('Failed to update tier in DB:', err);
-    }
-  };
+  const stats = useMemo(() => {
+    const active = allBlocks.filter((b) => b.status === 'ACTIVE').length;
+    const draft = allBlocks.filter((b) => b.status !== 'ACTIVE').length;
+    const free = allBlocks.filter((b) => !b.isPremium && b.status === 'ACTIVE').length;
+    const pro = allBlocks.filter((b) => b.isPremium && b.status === 'ACTIVE').length;
+    const needsCleanup = allBlocks.filter((b) => b.isDemoNeedsCleanup).length;
+    return { total: allBlocks.length, active, draft, free, pro, needsCleanup };
+  }, [allBlocks]);
 
-  const handleToggleBusinessPermission = async (businessId, currentStatus) => {
-    const newStatus = !currentStatus;
-    setBusinesses(prev =>
-      prev.map(b => b.id === businessId ? { ...b, hasAdvancedWebsiteBuilder: newStatus } : b)
-    );
-
-    try {
-      await axios.patch(`/api/admin/businesses/${businessId}/website-builder-permission`, {
-        hasAdvancedWebsiteBuilder: newStatus
-      });
-      setFeedback({
-        type: 'success',
-        message: `Updated Website Studio permission to ${newStatus ? 'ENABLED (PRO)' : 'STANDARD'}`
-      });
-      setTimeout(() => setFeedback(null), 3000);
-    } catch (err) {
-      console.error('Failed to update business permission:', err);
-    }
-  };
-
-  const handleSelectBlock = (blockDef) => {
-    const secKey = activeSection === 'HEADER' ? 'header' :
-                   activeSection === 'HERO' ? 'hero' :
-                   activeSection === 'ABOUT' ? 'aboutUs' : 'services';
-
-    setSelectedBlocks(prev => ({
-      ...prev,
-      [secKey]: blockDef
-    }));
-  };
-
-  const handleSkipSection = () => {
-    if (activeSection === 'HEADER') setActiveSection('HERO');
-    else if (activeSection === 'HERO') setActiveSection('ABOUT');
-    else if (activeSection === 'ABOUT') setActiveSection('SERVICES');
-    else if (activeSection === 'SERVICES') setActiveSection('HEADER');
-    setFocusingBlock(null);
-  };
-
-  const handleAddAndProceed = (blockDef) => {
-    handleSelectBlock(blockDef);
-    handleSkipSection();
-  };
-
-  const handleSaveFocusData = async (updatedData) => {
-    if (!focusingBlock) return;
-
-    setAllBlocks(prev =>
-      prev.map(b => b.blockKey === focusingBlock.blockKey ? { ...b, defaultData: updatedData } : b)
-    );
-
-    const secKey = focusingBlock.category === 'HEADER' ? 'header' :
-                   focusingBlock.category === 'HERO' ? 'hero' :
-                   focusingBlock.category === 'ABOUT' ? 'aboutUs' : 'services';
-
-    if (selectedBlocks[secKey]?.blockKey === focusingBlock.blockKey) {
-      setSelectedBlocks(prev => ({
-        ...prev,
-        [secKey]: { ...prev[secKey], defaultData: updatedData }
-      }));
-    }
-
-    try {
-      await axios.post('/api/admin/website-blocks', {
-        category: focusingBlock.category,
-        name: focusingBlock.name,
-        blockKey: focusingBlock.blockKey,
-        description: focusingBlock.description,
-        isPremium: focusingBlock.isPremium,
-        defaultProps: updatedData
-      });
-
-      setFeedback({
-        type: 'success',
-        message: `Saved default props for ${focusingBlock.name} to database!`
-      });
-      setTimeout(() => setFeedback(null), 3000);
-    } catch (err) {
-      console.error('Failed to save block properties:', err);
-    }
-  };
-
-  const handleSandboxPropsChange = (val) => {
-    setSandboxPropsJson(val);
-    try {
-      const parsed = JSON.parse(val);
-      setSandboxParsedProps(parsed);
-      setSandboxError('');
-    } catch (e) {
-      setSandboxError(e.message);
-    }
-  };
-
-  const currentCategoryBlocks = useMemo(() => {
-    return allBlocks.filter(b => {
-      const matchCat = b.category === activeSection;
-      const matchSearch = !searchQuery || b.title.toLowerCase().includes(searchQuery.toLowerCase()) || b.name.toLowerCase().includes(searchQuery.toLowerCase());
-      const matchTier = filterTier === 'ALL' || (filterTier === 'PRO' && b.isPremium) || (filterTier === 'FREE' && !b.isPremium);
-      return matchCat && matchSearch && matchTier;
+  const filteredBlocks = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return allBlocks.filter((b) => {
+      if (categoryFilter !== 'ALL' && b.category !== categoryFilter) return false;
+      if (tierFilter === 'FREE' && b.isPremium) return false;
+      if (tierFilter === 'PRO' && !b.isPremium) return false;
+      if (statusFilter === 'ACTIVE' && b.status !== 'ACTIVE') return false;
+      if (statusFilter === 'DRAFT' && b.status === 'ACTIVE') return false;
+      if (statusFilter === 'CLEANUP' && !b.isDemoNeedsCleanup) return false;
+      if (
+        q &&
+        !b.name.toLowerCase().includes(q) &&
+        !(b.title || '').toLowerCase().includes(q) &&
+        !b.blockKey.toLowerCase().includes(q)
+      ) {
+        return false;
+      }
+      return true;
     });
-  }, [allBlocks, activeSection, searchQuery, filterTier]);
+  }, [allBlocks, categoryFilter, tierFilter, statusFilter, searchQuery]);
 
   const filteredBusinesses = useMemo(() => {
-    return businesses.filter(b => {
-      const q = businessSearch.toLowerCase();
-      return !q || (b.name && b.name.toLowerCase().includes(q)) || (b.owner?.email && b.owner.email.toLowerCase().includes(q));
+    const q = businessSearch.trim().toLowerCase();
+    return businesses.filter((b) => {
+      if (businessFilter === 'PRO' && !b.hasAdvancedBuilder) return false;
+      if (businessFilter === 'STANDARD' && b.hasAdvancedBuilder) return false;
+      if (
+        q &&
+        !(b.name || '').toLowerCase().includes(q) &&
+        !(b.owner?.email || '').toLowerCase().includes(q) &&
+        !(b.city || '').toLowerCase().includes(q)
+      ) {
+        return false;
+      }
+      return true;
     });
-  }, [businesses, businessSearch]);
+  }, [businesses, businessSearch, businessFilter]);
 
-  const currentSecKey = activeSection === 'HEADER' ? 'header' :
-                        activeSection === 'HERO' ? 'hero' :
-                        activeSection === 'ABOUT' ? 'aboutUs' : 'services';
+  const upsertDbRowInState = (savedBlock) => {
+    setDbBlocks((prev) => {
+      const idx = prev.findIndex((r) => r.blockKey === savedBlock.blockKey);
+      if (idx >= 0) {
+        const copy = [...prev];
+        copy[idx] = savedBlock;
+        return copy;
+      }
+      return [...prev, savedBlock];
+    });
+  };
 
-  const currentActiveBlock = selectedBlocks[currentSecKey];
+  // Real backend PATCH /api/admin/website-blocks/:blockKey
+  const handleQuickUpdateBlock = async (block, patch) => {
+    try {
+      const res = await axios.patch(`/api/admin/website-blocks/${block.blockKey}`, {
+        ...patch,
+        category: block.category,
+        name: block.name,
+        description: block.description,
+        defaultProps: block.defaultData,
+        isPremium: patch.isPremium !== undefined ? patch.isPremium : block.isPremium,
+        status: patch.status !== undefined ? patch.status : block.status,
+        sortOrder: patch.sortOrder !== undefined ? patch.sortOrder : block.sortOrder
+      });
+      if (res.data?.block) {
+        upsertDbRowInState(res.data.block);
+      }
+      showToast(`Updated "${block.name}"`);
+    } catch (err) {
+      showToast(err.response?.data?.error || 'Could not update block', 'error');
+    }
+  };
 
-  return (
-    <div className="flex flex-col h-[calc(100vh-100px)] bg-slate-950 text-slate-100 rounded-2xl overflow-hidden border border-slate-800 shadow-2xl">
-      {/* Top Studio Header & Sub-Tab Bar */}
-      <div className="px-6 py-3.5 bg-slate-900 border-b border-slate-800 flex items-center justify-between shrink-0">
-        <div className="flex items-center gap-3">
-          <div className="p-2.5 bg-gradient-to-tr from-indigo-500 to-purple-600 rounded-xl text-white shadow-lg shadow-indigo-500/25">
-            <Compass className="w-5 h-5" />
-          </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <h1 className="text-base font-bold text-white tracking-wide">
-                Website Builder Studio Control Hub
-              </h1>
-              <span className="px-2 py-0.5 text-[10px] font-bold rounded-full bg-indigo-500/20 text-indigo-400 border border-indigo-500/30">
-                PROJECT 3999 ARCHITECTURE
-              </span>
-            </div>
-            <p className="text-xs text-slate-400">
-              Manage live JSX components, Free vs Pro tiers, custom block sandboxes, and business builder access
-            </p>
-          </div>
-        </div>
+  // Real backend POST /api/admin/website-blocks from Inspector
+  const handleSaveInspectedBlock = async (updated) => {
+    setSaving(true);
+    try {
+      const res = await axios.post('/api/admin/website-blocks', {
+        id: updated.dbId || undefined,
+        category: updated.category,
+        name: updated.name,
+        blockKey: updated.blockKey,
+        description: updated.description,
+        isPremium: updated.isPremium,
+        status: updated.status,
+        sortOrder: updated.sortOrder,
+        defaultProps: updated.defaultData
+      });
+      if (res.data?.block) {
+        upsertDbRowInState(res.data.block);
+      }
+      setInspectingBlock(null);
+      showToast(`Saved "${updated.name}" to library`);
+    } catch (err) {
+      showToast(err.response?.data?.error || 'Failed to save block', 'error');
+    } finally {
+      setSaving(false);
+    }
+  };
 
-        {/* Global Feedback Alert */}
-        {feedback && (
-          <div className="flex items-center gap-2 px-3.5 py-1.5 rounded-lg bg-indigo-500/20 border border-indigo-500/30 text-xs font-semibold text-indigo-300">
-            <CheckCircle className="w-4 h-4 text-emerald-400" />
-            {feedback.message}
+  // Save Starter Template as category: 'TEMPLATE' in WebsiteBlockLibrary
+  const handleSaveTemplate = async (tpl) => {
+    try {
+      const res = await axios.post('/api/admin/website-blocks', {
+        category: 'TEMPLATE',
+        name: tpl.name,
+        blockKey: tpl.blockKey,
+        description: tpl.description,
+        isPremium: tpl.isPremium,
+        status: tpl.status || 'ACTIVE',
+        defaultProps: {
+          badge: tpl.badge,
+          blocks: tpl.blocks
+        }
+      });
+      if (res.data?.block) {
+        upsertDbRowInState(res.data.block);
+      }
+      showToast(`Template "${tpl.name}" saved`);
+    } catch (err) {
+      showToast(err.response?.data?.error || 'Failed to save template', 'error');
+    }
+  };
+
+  // Real backend PATCH /api/admin/businesses/:id/builder-access
+  const handleToggleBusinessAccess = async (business, nextEnabled, plan = 'LIFETIME') => {
+    try {
+      const res = await axios.patch(`/api/admin/businesses/${business.id}/builder-access`, {
+        hasAdvancedBuilder: nextEnabled,
+        plan
+      });
+      const sub = res.data?.subscription;
+      setBusinesses((prev) =>
+        prev.map((b) =>
+          b.id === business.id
+            ? {
+                ...b,
+                hasAdvancedBuilder: Boolean(nextEnabled),
+                builderPlan: sub?.advancedBuilderPlan || (nextEnabled ? plan : null)
+              }
+            : b
+        )
+      );
+      setTotalBuilderBusinesses((prev) => Math.max(0, prev + (nextEnabled ? 1 : -1)));
+      showToast(res.data?.message || `Updated builder access for ${business.name}`);
+    } catch (err) {
+      showToast(err.response?.data?.error || 'Failed to update builder access', 'error');
+    }
+  };
+
+  // If inspecting a specific block, show dedicated full-page inspector
+  if (inspectingBlock) {
+    return (
+      <>
+        <BlockInspectorView
+          block={inspectingBlock}
+          isDark={isDark}
+          saving={saving}
+          onSave={handleSaveInspectedBlock}
+          onBack={() => setInspectingBlock(null)}
+        />
+        {toast && (
+          <div
+            style={{
+              position: 'fixed',
+              bottom: '1.5rem',
+              right: '1.5rem',
+              zIndex: 10100,
+              padding: '0.7rem 1.1rem',
+              borderRadius: '10px',
+              backgroundColor: toast.type === 'error' ? '#dc2626' : '#059669',
+              color: '#fff',
+              fontSize: '0.82rem',
+              fontWeight: 700,
+              boxShadow: '0 10px 25px rgba(0,0,0,0.25)'
+            }}
+          >
+            {toast.message}
           </div>
         )}
+      </>
+    );
+  }
 
-        {/* Studio Sub-Navigation Tabs */}
-        <div className="flex items-center bg-slate-950 p-1 rounded-xl border border-slate-800">
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem', width: '100%' }}>
+      {/* Clean Page Header (NO duplicate sub-tab bar — sidebar handles navigation) */}
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '1rem' }}>
+        <div>
+          <h1 style={{ margin: 0, fontSize: '1.5rem', fontWeight: 900, color: textMain, letterSpacing: '-0.02em' }}>
+            {normalizedView === 'catalog' && 'Website Blocks Catalog'}
+            {normalizedView === 'templates' && 'Starter Website Templates'}
+            {normalizedView === 'access' && 'Builder Access & Plans'}
+          </h1>
+          <p style={{ margin: '0.25rem 0 0', fontSize: '0.86rem', color: textMuted }}>
+            {normalizedView === 'catalog' &&
+              'Control which React section blocks appear in the Business Owner builder, their Free vs. Pro tier, and default content.'}
+            {normalizedView === 'templates' &&
+              'Curate ready-made combinations of Header, Hero, About, and Services blocks using the full-screen Project 3999 composer.'}
+            {normalizedView === 'access' &&
+              'Grant or revoke Pro Modular Builder (3999) access per business via Subscription entitlements.'}
+          </p>
+        </div>
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
           <button
-            onClick={() => setActiveSubTab('composer')}
-            className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-              activeSubTab === 'composer'
-                ? 'bg-indigo-600 text-white shadow-md'
-                : 'text-slate-400 hover:text-white hover:bg-slate-800/60'
-            }`}
+            type="button"
+            onClick={loadAll}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '0.35rem',
+              padding: '0.55rem 0.85rem',
+              borderRadius: '10px',
+              border: `1px solid ${inputBorder}`,
+              backgroundColor: cardBg,
+              color: textMain,
+              fontSize: '0.8rem',
+              fontWeight: 700,
+              cursor: 'pointer'
+            }}
           >
-            <Compass className="w-4 h-4" /> 3-Column Studio
+            <RefreshCw size={14} /> Refresh
           </button>
+
+          {normalizedView === 'templates' && (
+            <button
+              type="button"
+              onClick={() => setComposerModal({ mode: 'template', template: null })}
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '0.4rem',
+                padding: '0.55rem 1rem',
+                borderRadius: '10px',
+                border: 'none',
+                backgroundColor: '#10b981',
+                color: '#ffffff',
+                fontSize: '0.82rem',
+                fontWeight: 800,
+                cursor: 'pointer'
+              }}
+            >
+              <Plus size={15} /> New Template
+            </button>
+          )}
+
           <button
-            onClick={() => setActiveSubTab('library')}
-            className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-              activeSubTab === 'library'
-                ? 'bg-indigo-600 text-white shadow-md'
-                : 'text-slate-400 hover:text-white hover:bg-slate-800/60'
-            }`}
+            type="button"
+            onClick={() => setComposerModal({ mode: 'preview', template: null })}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '0.4rem',
+              padding: '0.55rem 1rem',
+              borderRadius: '10px',
+              border: 'none',
+              backgroundColor: '#4f46e5',
+              color: '#ffffff',
+              fontSize: '0.82rem',
+              fontWeight: 800,
+              cursor: 'pointer',
+              boxShadow: '0 6px 18px rgba(79,70,229,0.25)'
+            }}
           >
-            <Layers className="w-4 h-4" /> Component Tiers ({allBlocks.length})
-          </button>
-          <button
-            onClick={() => setActiveSubTab('sandbox')}
-            className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-              activeSubTab === 'sandbox'
-                ? 'bg-indigo-600 text-white shadow-md'
-                : 'text-slate-400 hover:text-white hover:bg-slate-800/60'
-            }`}
-          >
-            <Code2 className="w-4 h-4" /> Code & Props Sandbox
-          </button>
-          <button
-            onClick={() => setActiveSubTab('businesses')}
-            className={`flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-              activeSubTab === 'businesses'
-                ? 'bg-indigo-600 text-white shadow-md'
-                : 'text-slate-400 hover:text-white hover:bg-slate-800/60'
-            }`}
-          >
-            <Users className="w-4 h-4" /> Builder Permissions
+            <Eye size={15} /> Preview as Business Owner
           </button>
         </div>
       </div>
 
-      {/* =======================================================================
-          SUB-TAB 1: 3-COLUMN VISUAL COMPOSER (Project 3999 Exact Experience)
-      ======================================================================= */}
-      {activeSubTab === 'composer' && (
-        <div className="flex-1 grid grid-cols-12 overflow-hidden bg-gray-100 text-slate-800">
-          {/* Main BlockSelector Column: 8 to 9 cols */}
-          <div className="col-span-12 lg:col-span-8 xl:col-span-9 p-8 overflow-y-auto">
-            {focusingBlock ? (
-              <FocusCustomizer
-                blockDef={focusingBlock}
-                currentData={focusingBlock.defaultData}
-                isPremium={focusingBlock.isPremium}
-                onTogglePremium={() => handleTogglePremium(focusingBlock)}
-                onSave={handleSaveFocusData}
-                onClose={() => setFocusingBlock(null)}
-              />
-            ) : (
-              <div>
-                {/* 1. Horizontal Section Navbar with Exact 3999 Icons & Active Indigo State */}
-                <SectionNavbar
-                  activeSection={activeSection}
-                  onSelectSection={(sec) => {
-                    setActiveSection(sec);
-                    setFocusingBlock(null);
-                  }}
-                  onFinalize={() => {
-                    setFeedback({ type: 'success', message: 'Page configuration finalized in studio!' });
-                    setTimeout(() => setFeedback(null), 3000);
-                  }}
-                />
-
-                {/* 2. Sticky Filter & Search Bar with Red Skip Section Button */}
-                <div className="p-4 bg-white rounded-xl shadow-md border border-gray-200 mb-8 sticky top-0 z-10">
-                  <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-center">
-                    <div className="relative md:col-span-4">
-                      <input
-                        type="text"
-                        value={searchQuery}
-                        onChange={(e) => setSearchQuery(e.target.value)}
-                        placeholder={`Search ${activeSection} blocks...`}
-                        className="w-full pl-10 pr-4 py-2 border rounded-lg focus:ring-indigo-500 focus:border-indigo-500 text-sm text-gray-800 placeholder-gray-400 bg-white"
-                      />
-                      <Search className="w-5 h-5 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                    </div>
-
-                    <div className="md:col-span-3">
-                      <select
-                        value={filterTier}
-                        onChange={(e) => setFilterTier(e.target.value)}
-                        className="w-full py-2 px-4 border rounded-lg bg-white focus:ring-indigo-500 focus:border-indigo-500 text-sm text-gray-700"
-                      >
-                        <option value="ALL">Filter by Tier (All)</option>
-                        <option value="FREE">Free Tier Only</option>
-                        <option value="PRO">Pro (Paid) Only</option>
-                      </select>
-                    </div>
-
-                    <div className="md:col-span-3">
-                      <select
-                        className="w-full py-2 px-4 border rounded-lg bg-white focus:ring-indigo-500 focus:border-indigo-500 text-sm text-gray-700"
-                      >
-                        <option>Filter by Style (All)</option>
-                        <option>Modern</option>
-                        <option>Minimalist</option>
-                        <option>High Tech</option>
-                      </select>
-                    </div>
-
-                    <div className="md:col-span-2">
-                      <button
-                        type="button"
-                        onClick={handleSkipSection}
-                        className="w-full py-2 px-4 bg-red-600 text-white font-semibold rounded-lg hover:bg-red-700 transition-colors shadow-sm cursor-pointer text-sm"
-                      >
-                        Skip Section
-                      </button>
-                    </div>
-                  </div>
-                </div>
-
-                {/* 3. Top Active Live Edit Card with Indigo Highlight Border */}
-                {currentActiveBlock && (
-                  <div className="mb-8 p-4 bg-white rounded-xl shadow-2xl border-4 border-indigo-400/80">
-                    <div className="flex items-center justify-between mb-4">
-                      <h3 className="text-xl font-bold text-gray-800">
-                        Current Block: {currentActiveBlock.name} (Live Edit)
-                      </h3>
-                      <button
-                        type="button"
-                        onClick={() => setFocusingBlock(currentActiveBlock)}
-                        className="px-3.5 py-1.5 bg-indigo-50 text-indigo-700 border border-indigo-200 rounded-lg text-xs font-bold hover:bg-indigo-100 transition-colors flex items-center gap-1.5 cursor-pointer"
-                      >
-                        <Sliders className="w-4 h-4" />
-                        Customize Current Block
-                      </button>
-                    </div>
-                    <div className="relative border border-gray-300 rounded-lg overflow-hidden bg-white">
-                      <BlockRenderer
-                        blockDef={currentActiveBlock}
-                        content={currentActiveBlock.defaultData}
-                        previewMode="desktop"
-                        isPreview={true}
-                      />
-                    </div>
-                  </div>
-                )}
-
-                {/* 4. Block Selection Cards Grid */}
-                <div className="space-y-8">
-                  {currentCategoryBlocks.map((blockDef) => {
-                    const isSelected = currentActiveBlock?.blockKey === blockDef.blockKey;
-
-                    return (
-                      <div
-                        key={blockDef.blockKey}
-                        className="bg-white rounded-2xl shadow-lg border border-gray-200 overflow-hidden transition-all duration-300 hover:shadow-2xl hover:border-indigo-300 flex flex-col"
-                      >
-                        <div className="p-3.5 bg-gray-50 border-b border-gray-200 flex justify-between items-center">
-                          <div>
-                            <div className="flex items-center gap-2">
-                              <h3 className="font-bold text-gray-800 text-base">{blockDef.name}</h3>
-                              <span className="text-xs text-gray-500">— {blockDef.title}</span>
-                            </div>
-                            <p className="text-[11px] text-gray-500 mt-0.5 line-clamp-1">{blockDef.description}</p>
-                          </div>
-
-                          <div className="flex items-center gap-2">
-                            {/* Super Admin Free vs Pro Gate Toggle */}
-                            <button
-                              type="button"
-                              onClick={() => handleTogglePremium(blockDef)}
-                              className={`px-2.5 py-1 rounded-full text-[10px] font-bold tracking-wider uppercase transition-all flex items-center gap-1 border cursor-pointer ${
-                                blockDef.isPremium
-                                  ? 'bg-amber-50 text-amber-700 border-amber-300 hover:bg-amber-100'
-                                  : 'bg-emerald-50 text-emerald-700 border-emerald-300 hover:bg-emerald-100'
-                              }`}
-                            >
-                              {blockDef.isPremium ? <Lock className="w-3 h-3" /> : <Unlock className="w-3 h-3" />}
-                              {blockDef.isPremium ? 'PRO (PAID)' : 'FREE TIER'}
-                            </button>
-
-                            <button
-                              type="button"
-                              onClick={() => handleSelectBlock(blockDef)}
-                              className={`flex items-center text-xs px-3.5 py-1.5 rounded-full transition-colors shadow-sm font-semibold cursor-pointer ${
-                                isSelected
-                                  ? 'bg-emerald-600 text-white'
-                                  : 'bg-green-500 text-white hover:bg-green-600'
-                              }`}
-                              title="Select this block to preview it on the right"
-                            >
-                              <Check className="w-3.5 h-3.5 mr-1" />
-                              {isSelected ? 'Active on Page' : 'Select'}
-                            </button>
-                          </div>
-                        </div>
-
-                        {/* Block Preview Canvas (384px height matching 3999 h-96) */}
-                        <div className="relative h-96 border-b border-gray-200 bg-gray-50 overflow-y-auto">
-                          <BlockRenderer
-                            blockDef={blockDef}
-                            content={blockDef.defaultData}
-                            previewMode="desktop"
-                            isPreview={true}
-                          />
-                        </div>
-
-                        {/* Card Footer: Customize & Add to Page */}
-                        <div className="p-3 bg-gray-50 flex justify-between items-center">
-                          <span className="text-[11px] text-gray-400 font-mono">
-                            Key: {blockDef.blockKey} | Variant: {blockDef.variant}
-                          </span>
-                          <div className="flex items-center space-x-3">
-                            <button
-                              type="button"
-                              onClick={() => setFocusingBlock(blockDef)}
-                              className="flex items-center text-xs px-4 py-2 bg-white border border-gray-300 text-gray-700 rounded-lg hover:bg-gray-100 transition-colors shadow-sm font-semibold cursor-pointer"
-                            >
-                              <Sliders className="w-3.5 h-3.5 mr-1.5 text-indigo-500" />
-                              Customize
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleAddAndProceed(blockDef)}
-                              className="flex items-center text-xs px-4 py-2 bg-indigo-600 text-white font-semibold rounded-lg hover:bg-indigo-700 transition-colors shadow-md cursor-pointer"
-                            >
-                              <ChevronRight className="w-3.5 h-3.5 mr-1" />
-                              Add & Proceed
-                            </button>
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-          </div>
-
-          {/* Persistent Right Preview Column (3999 Exact Dark Chassis + Laptop Graphic Modal) */}
-          <div className="hidden lg:block col-span-4 xl:col-span-3 h-full overflow-hidden">
-            <LivePreviewPane
-              pageStructure={selectedBlocks}
-            />
-          </div>
-        </div>
-      )}
-
-      {/* =======================================================================
-          SUB-TAB 2: COMPONENT LIBRARY & TIERS TABLE
-      ======================================================================= */}
-      {activeSubTab === 'library' && (
-        <div className="flex-1 overflow-y-auto p-6 space-y-6">
-          <div className="flex items-center justify-between bg-slate-900 p-4 rounded-xl border border-slate-800">
-            <div>
-              <h2 className="text-base font-bold text-white">Full Registry Catalog & Access Gating</h2>
-              <p className="text-xs text-slate-400">Total {allBlocks.length} verified React components mapped into ManaCity's engine</p>
-            </div>
-            <div className="flex items-center gap-3">
-              <span className="text-xs px-3 py-1 rounded-full bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 font-bold">
-                {allBlocks.filter(b => !b.isPremium).length} Free
-              </span>
-              <span className="text-xs px-3 py-1 rounded-full bg-amber-500/20 text-amber-400 border border-amber-500/30 font-bold">
-                {allBlocks.filter(b => b.isPremium).length} Pro
-              </span>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {allBlocks.map(block => (
-              <div key={block.blockKey} className="p-4 rounded-xl bg-slate-900 border border-slate-800 flex flex-col justify-between hover:border-slate-700 transition-all">
-                <div>
-                  <div className="flex items-center justify-between mb-2">
-                    <span className="text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded bg-slate-800 text-slate-400">
-                      {block.category}
-                    </span>
-                    <button
-                      onClick={() => handleTogglePremium(block)}
-                      className={`text-[10px] font-bold px-2 py-0.5 rounded-full border transition-all flex items-center gap-1 cursor-pointer ${
-                        block.isPremium
-                          ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
-                          : 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
-                      }`}
-                    >
-                      {block.isPremium ? <Lock className="w-3 h-3" /> : <Unlock className="w-3 h-3" />}
-                      {block.isPremium ? 'PRO' : 'FREE'}
-                    </button>
-                  </div>
-                  <h4 className="font-bold text-sm text-white">{block.name}</h4>
-                  <p className="text-xs text-slate-400 mt-0.5">{block.title}</p>
-                </div>
-                <div className="mt-4 pt-3 border-t border-slate-800/80 flex items-center justify-between text-xs">
-                  <span className="text-slate-500 text-[11px] font-mono">{block.blockKey}</span>
-                  <button
-                    onClick={() => {
-                      setActiveSection(block.category);
-                      setFocusingBlock(block);
-                      setActiveSubTab('composer');
-                    }}
-                    className="text-indigo-400 hover:text-indigo-300 font-semibold cursor-pointer"
-                  >
-                    Edit Props →
-                  </button>
-                </div>
+      {/* =====================================================================
+          VIEW 1: BLOCKS CATALOG (DEFAULT)
+      ===================================================================== */}
+      {normalizedView === 'catalog' && (
+        <>
+          {/* Compact KPI Strip */}
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '0.85rem' }}>
+            {[
+              { label: 'Active Blocks', value: stats.active, sub: `of ${stats.total} registered`, color: '#10b981' },
+              { label: 'Free vs Pro (Active)', value: `${stats.free} / ${stats.pro}`, sub: 'community / paid', color: '#4f46e5' },
+              { label: 'Draft / Hidden', value: stats.draft, sub: `${stats.needsCleanup} flagged legacy`, color: '#f59e0b' },
+              { label: 'Pro Builder Businesses', value: totalBuilderBusinesses, sub: 'active subscriptions', color: '#0ea5e9' }
+            ].map((k) => (
+              <div
+                key={k.label}
+                style={{
+                  backgroundColor: cardBg,
+                  border: `1px solid ${borderCol}`,
+                  borderRadius: '14px',
+                  padding: '0.95rem 1.15rem'
+                }}
+              >
+                <div style={{ fontSize: '0.73rem', fontWeight: 700, color: textMuted }}>{k.label}</div>
+                <div style={{ fontSize: '1.5rem', fontWeight: 900, color: k.color, marginTop: '0.2rem' }}>{k.value}</div>
+                <div style={{ fontSize: '0.72rem', color: textMuted, marginTop: '0.1rem' }}>{k.sub}</div>
               </div>
             ))}
           </div>
+
+          {/* Single Compact Toolbar */}
+          <div
+            style={{
+              backgroundColor: cardBg,
+              border: `1px solid ${borderCol}`,
+              borderRadius: '14px',
+              padding: '0.85rem 1rem',
+              display: 'flex',
+              flexWrap: 'wrap',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '0.75rem'
+            }}
+          >
+            {/* Category Pills */}
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', flexWrap: 'wrap' }}>
+              {CATEGORIES.map((cat) => {
+                const active = categoryFilter === cat;
+                return (
+                  <button
+                    key={cat}
+                    type="button"
+                    onClick={() => setCategoryFilter(cat)}
+                    style={{
+                      padding: '0.4rem 0.8rem',
+                      borderRadius: '8px',
+                      border: active ? 'none' : `1px solid ${borderCol}`,
+                      backgroundColor: active ? '#4f46e5' : subtleBg,
+                      color: active ? '#ffffff' : textMuted,
+                      fontSize: '0.76rem',
+                      fontWeight: 700,
+                      cursor: 'pointer'
+                    }}
+                  >
+                    {cat === 'ALL' ? 'All Sections' : cat}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+              <div style={{ position: 'relative' }}>
+                <Search size={14} color={textMuted} style={{ position: 'absolute', left: '0.65rem', top: '50%', transform: 'translateY(-50%)' }} />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search blocks..."
+                  style={{
+                    padding: '0.42rem 0.7rem 0.42rem 2rem',
+                    borderRadius: '8px',
+                    border: `1px solid ${inputBorder}`,
+                    backgroundColor: inputBg,
+                    color: textMain,
+                    fontSize: '0.78rem',
+                    width: '185px'
+                  }}
+                />
+              </div>
+
+              <select
+                value={tierFilter}
+                onChange={(e) => setTierFilter(e.target.value)}
+                style={{ padding: '0.42rem 0.65rem', borderRadius: '8px', border: `1px solid ${inputBorder}`, backgroundColor: inputBg, color: textMain, fontSize: '0.78rem' }}
+              >
+                <option value="ALL">All Tiers</option>
+                <option value="FREE">Free Only</option>
+                <option value="PRO">Pro Only</option>
+              </select>
+
+              <select
+                value={statusFilter}
+                onChange={(e) => setStatusFilter(e.target.value)}
+                style={{ padding: '0.42rem 0.65rem', borderRadius: '8px', border: `1px solid ${inputBorder}`, backgroundColor: inputBg, color: textMain, fontSize: '0.78rem' }}
+              >
+                <option value="ALL">All Status</option>
+                <option value="ACTIVE">Active (Live)</option>
+                <option value="DRAFT">Draft (Hidden)</option>
+                <option value="CLEANUP">Needs Cleanup</option>
+              </select>
+
+              <div style={{ display: 'inline-flex', border: `1px solid ${borderCol}`, borderRadius: '8px', overflow: 'hidden' }}>
+                <button
+                  type="button"
+                  onClick={() => setViewMode('grid')}
+                  title="Grid View"
+                  style={{
+                    padding: '0.42rem 0.55rem',
+                    border: 'none',
+                    backgroundColor: viewMode === 'grid' ? '#4f46e5' : subtleBg,
+                    color: viewMode === 'grid' ? '#ffffff' : textMuted,
+                    cursor: 'pointer'
+                  }}
+                >
+                  <LayoutGrid size={14} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setViewMode('table')}
+                  title="Table View"
+                  style={{
+                    padding: '0.42rem 0.55rem',
+                    border: 'none',
+                    backgroundColor: viewMode === 'table' ? '#4f46e5' : subtleBg,
+                    color: viewMode === 'table' ? '#ffffff' : textMuted,
+                    cursor: 'pointer'
+                  }}
+                >
+                  <ListIcon size={14} />
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* Grid OR Table Catalog */}
+          {loading ? (
+            <div style={{ padding: '3rem', textAlign: 'center', color: textMuted }}>Loading block catalog...</div>
+          ) : viewMode === 'grid' ? (
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(310px, 1fr))', gap: '1rem' }}>
+              {filteredBlocks.map((block) => {
+                const usedCount = usageStats[block.blockKey] || 0;
+                const isActive = block.status === 'ACTIVE';
+                return (
+                  <div
+                    key={block.blockKey}
+                    style={{
+                      backgroundColor: cardBg,
+                      border: `1px solid ${block.isDemoNeedsCleanup && isActive ? '#f59e0b' : borderCol}`,
+                      borderRadius: '14px',
+                      overflow: 'hidden',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      opacity: isActive ? 1 : 0.85
+                    }}
+                  >
+                    <div style={{ position: 'relative' }}>
+                      <ScaledBlockThumbnail blockDef={block} />
+                      <div style={{ position: 'absolute', top: '0.5rem', left: '0.5rem', display: 'flex', gap: '0.35rem', flexWrap: 'wrap' }}>
+                        <span
+                          style={{
+                            fontSize: '0.64rem',
+                            fontWeight: 800,
+                            padding: '0.18rem 0.48rem',
+                            borderRadius: '6px',
+                            backgroundColor: 'rgba(15,23,42,0.82)',
+                            color: '#ffffff'
+                          }}
+                        >
+                          {block.category}
+                        </span>
+                        {block.isDemoNeedsCleanup && (
+                          <span
+                            style={{
+                              fontSize: '0.64rem',
+                              fontWeight: 800,
+                              padding: '0.18rem 0.48rem',
+                              borderRadius: '6px',
+                              backgroundColor: '#f59e0b',
+                              color: '#0f172a',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: '0.2rem'
+                            }}
+                          >
+                            <AlertTriangle size={10} /> LEGACY DEMO
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    <div style={{ padding: '0.9rem 1rem', flex: 1, display: 'flex', flexDirection: 'column', gap: '0.55rem' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '0.5rem' }}>
+                        <div>
+                          <div style={{ fontSize: '0.92rem', fontWeight: 800, color: textMain }}>{block.name}</div>
+                          <div style={{ fontSize: '0.72rem', color: textMuted }}>{block.title}</div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleQuickUpdateBlock(block, { isPremium: !block.isPremium })}
+                          title="Click to toggle Free / Pro"
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '0.25rem',
+                            padding: '0.22rem 0.55rem',
+                            borderRadius: '999px',
+                            border: `1px solid ${block.isPremium ? '#f59e0b' : '#10b981'}`,
+                            backgroundColor: block.isPremium
+                              ? isDark ? 'rgba(245,158,11,0.16)' : '#fffbeb'
+                              : isDark ? 'rgba(16,185,129,0.16)' : '#ecfdf5',
+                            color: block.isPremium
+                              ? isDark ? '#fbbf24' : '#b45309'
+                              : isDark ? '#34d399' : '#047857',
+                            fontSize: '0.68rem',
+                            fontWeight: 800,
+                            cursor: 'pointer',
+                            flexShrink: 0
+                          }}
+                        >
+                          {block.isPremium ? <Lock size={10} /> : <Unlock size={10} />}
+                          {block.isPremium ? 'PRO' : 'FREE'}
+                        </button>
+                      </div>
+
+                      <p style={{ margin: 0, fontSize: '0.76rem', color: textMuted, lineHeight: 1.45, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
+                        {block.description}
+                      </p>
+
+                      <div style={{ marginTop: 'auto', paddingTop: '0.6rem', borderTop: `1px solid ${borderCol}`, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+                          <button
+                            type="button"
+                            onClick={() => handleQuickUpdateBlock(block, { status: isActive ? 'DRAFT' : 'ACTIVE' })}
+                            style={{
+                              padding: '0.22rem 0.55rem',
+                              borderRadius: '6px',
+                              border: `1px solid ${isActive ? '#10b981' : inputBorder}`,
+                              backgroundColor: isActive ? (isDark ? 'rgba(16,185,129,0.15)' : '#dcfce7') : subtleBg,
+                              color: isActive ? (isDark ? '#34d399' : '#166534') : textMuted,
+                              fontSize: '0.68rem',
+                              fontWeight: 800,
+                              cursor: 'pointer'
+                            }}
+                          >
+                            {isActive ? '● Active' : '○ Draft'}
+                          </button>
+                          <span style={{ fontSize: '0.7rem', color: textMuted }}>{usedCount} sites</span>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => setInspectingBlock(block)}
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: '0.3rem',
+                            padding: '0.36rem 0.72rem',
+                            borderRadius: '8px',
+                            border: 'none',
+                            backgroundColor: isDark ? '#1e293b' : '#eef2ff',
+                            color: isDark ? '#e2e8f0' : '#4338ca',
+                            fontSize: '0.75rem',
+                            fontWeight: 800,
+                            cursor: 'pointer'
+                          }}
+                        >
+                          <Sliders size={12} /> Configure
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
+            <div style={{ backgroundColor: cardBg, border: `1px solid ${borderCol}`, borderRadius: '14px', overflow: 'hidden' }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.82rem' }}>
+                <thead>
+                  <tr style={{ backgroundColor: subtleBg, borderBottom: `1px solid ${borderCol}`, color: textMuted, fontSize: '0.72rem', textTransform: 'uppercase' }}>
+                    <th style={{ padding: '0.75rem 1rem' }}>Block</th>
+                    <th style={{ padding: '0.75rem 1rem' }}>Category</th>
+                    <th style={{ padding: '0.75rem 1rem' }}>Tier</th>
+                    <th style={{ padding: '0.75rem 1rem' }}>Status</th>
+                    <th style={{ padding: '0.75rem 1rem' }}>Used By</th>
+                    <th style={{ padding: '0.75rem 1rem', textAlign: 'right' }}>Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filteredBlocks.map((block) => {
+                    const isActive = block.status === 'ACTIVE';
+                    return (
+                      <tr key={block.blockKey} style={{ borderBottom: `1px solid ${borderCol}` }}>
+                        <td style={{ padding: '0.75rem 1rem' }}>
+                          <div style={{ fontWeight: 800, color: textMain, display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+                            {block.name}
+                            {block.isDemoNeedsCleanup && (
+                              <span style={{ fontSize: '0.62rem', padding: '0.1rem 0.4rem', borderRadius: '5px', backgroundColor: '#f59e0b', color: '#0f172a', fontWeight: 800 }}>
+                                LEGACY
+                              </span>
+                            )}
+                          </div>
+                          <div style={{ fontSize: '0.72rem', color: textMuted }}>{block.blockKey} — {block.title}</div>
+                        </td>
+                        <td style={{ padding: '0.75rem 1rem', color: textMuted, fontWeight: 700 }}>{block.category}</td>
+                        <td style={{ padding: '0.75rem 1rem' }}>
+                          <button
+                            type="button"
+                            onClick={() => handleQuickUpdateBlock(block, { isPremium: !block.isPremium })}
+                            style={{
+                              padding: '0.22rem 0.6rem',
+                              borderRadius: '999px',
+                              border: `1px solid ${block.isPremium ? '#f59e0b' : '#10b981'}`,
+                              backgroundColor: 'transparent',
+                              color: block.isPremium ? '#d97706' : '#059669',
+                              fontSize: '0.7rem',
+                              fontWeight: 800,
+                              cursor: 'pointer'
+                            }}
+                          >
+                            {block.isPremium ? 'PRO' : 'FREE'}
+                          </button>
+                        </td>
+                        <td style={{ padding: '0.75rem 1rem' }}>
+                          <button
+                            type="button"
+                            onClick={() => handleQuickUpdateBlock(block, { status: isActive ? 'DRAFT' : 'ACTIVE' })}
+                            style={{
+                              padding: '0.22rem 0.6rem',
+                              borderRadius: '6px',
+                              border: `1px solid ${isActive ? '#10b981' : inputBorder}`,
+                              backgroundColor: 'transparent',
+                              color: isActive ? '#059669' : textMuted,
+                              fontSize: '0.7rem',
+                              fontWeight: 800,
+                              cursor: 'pointer'
+                            }}
+                          >
+                            {isActive ? 'ACTIVE' : 'DRAFT'}
+                          </button>
+                        </td>
+                        <td style={{ padding: '0.75rem 1rem', color: textMuted }}>{usageStats[block.blockKey] || 0} sites</td>
+                        <td style={{ padding: '0.75rem 1rem', textAlign: 'right' }}>
+                          <button
+                            type="button"
+                            onClick={() => setInspectingBlock(block)}
+                            style={{
+                              padding: '0.38rem 0.75rem',
+                              borderRadius: '8px',
+                              border: 'none',
+                              backgroundColor: '#4f46e5',
+                              color: '#fff',
+                              fontSize: '0.74rem',
+                              fontWeight: 700,
+                              cursor: 'pointer'
+                            }}
+                          >
+                            Configure
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </>
+      )}
+
+      {/* =====================================================================
+          VIEW 2: STARTER TEMPLATES
+      ===================================================================== */}
+      {normalizedView === 'templates' && (
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: '1rem' }}>
+          {allTemplates.map((tpl) => {
+            const heroDef = allBlocks.find((b) => b.blockKey === tpl.blocks?.hero) || allBlocks.find((b) => b.blockKey === 'hero-5');
+            return (
+              <div
+                key={tpl.blockKey}
+                style={{
+                  backgroundColor: cardBg,
+                  border: `1px solid ${borderCol}`,
+                  borderRadius: '14px',
+                  overflow: 'hidden',
+                  display: 'flex',
+                  flexDirection: 'column'
+                }}
+              >
+                {heroDef && <ScaledBlockThumbnail blockDef={heroDef} />}
+                <div style={{ padding: '1rem', display: 'flex', flexDirection: 'column', gap: '0.65rem', flex: 1 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem' }}>
+                    <span style={{ fontSize: '0.65rem', fontWeight: 900, padding: '0.18rem 0.5rem', borderRadius: '6px', backgroundColor: isDark ? 'rgba(99,102,241,0.2)' : '#e0e7ff', color: isDark ? '#a5b4fc' : '#4338ca' }}>
+                      {tpl.badge || 'TEMPLATE'}
+                    </span>
+                    <span style={{ fontSize: '0.68rem', fontWeight: 800, color: tpl.isPremium ? '#d97706' : '#059669' }}>
+                      {tpl.isPremium ? 'PRO' : 'FREE'}
+                    </span>
+                  </div>
+                  <h3 style={{ margin: 0, fontSize: '1.02rem', fontWeight: 800, color: textMain }}>{tpl.name}</h3>
+                  <p style={{ margin: 0, fontSize: '0.78rem', color: textMuted, lineHeight: 1.5 }}>{tpl.description}</p>
+
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.35rem', marginTop: '0.2rem' }}>
+                    {Object.entries(tpl.blocks || {}).map(([slot, key]) => (
+                      <span
+                        key={slot}
+                        style={{
+                          fontSize: '0.68rem',
+                          padding: '0.2rem 0.5rem',
+                          borderRadius: '6px',
+                          backgroundColor: subtleBg,
+                          border: `1px solid ${borderCol}`,
+                          color: textMuted,
+                          fontFamily: 'monospace'
+                        }}
+                      >
+                        {slot}: {key}
+                      </span>
+                    ))}
+                  </div>
+
+                  <div style={{ marginTop: 'auto', paddingTop: '0.75rem', borderTop: `1px solid ${borderCol}` }}>
+                    <button
+                      type="button"
+                      onClick={() => setComposerModal({ mode: 'template', template: tpl })}
+                      style={{
+                        width: '100%',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: '0.4rem',
+                        padding: '0.6rem',
+                        borderRadius: '9px',
+                        border: 'none',
+                        backgroundColor: '#4f46e5',
+                        color: '#ffffff',
+                        fontSize: '0.8rem',
+                        fontWeight: 800,
+                        cursor: 'pointer'
+                      }}
+                    >
+                      <Edit3 size={14} /> Edit in Full-Screen Composer
+                    </button>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
         </div>
       )}
 
-      {/* =======================================================================
-          SUB-TAB 3: CODE & PROPS SANDBOX
-      ======================================================================= */}
-      {activeSubTab === 'sandbox' && (
-        <div className="flex-1 grid grid-cols-12 overflow-hidden p-6 gap-6">
-          <div className="col-span-5 flex flex-col gap-4 bg-slate-900 p-5 rounded-2xl border border-slate-800">
-            <div>
-              <label className="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-1.5">
-                Target Block Component
-              </label>
+      {/* =====================================================================
+          VIEW 3: ACCESS & PLANS (WIRED TO /api/admin/businesses/:id/builder-access)
+      ===================================================================== */}
+      {normalizedView === 'access' && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+          <div
+            style={{
+              backgroundColor: cardBg,
+              border: `1px solid ${borderCol}`,
+              borderRadius: '14px',
+              padding: '0.9rem 1.1rem',
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              flexWrap: 'wrap',
+              gap: '0.75rem'
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
+              <ShieldCheck size={18} color="#4f46e5" />
+              <span style={{ fontSize: '0.86rem', fontWeight: 700, color: textMain }}>
+                {totalBuilderBusinesses} businesses currently have Pro Modular Builder access
+              </span>
+            </div>
+
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+              <div style={{ position: 'relative' }}>
+                <Search size={14} color={textMuted} style={{ position: 'absolute', left: '0.65rem', top: '50%', transform: 'translateY(-50%)' }} />
+                <input
+                  type="text"
+                  value={businessSearch}
+                  onChange={(e) => setBusinessSearch(e.target.value)}
+                  placeholder="Search business or email..."
+                  style={{
+                    padding: '0.45rem 0.7rem 0.45rem 2rem',
+                    borderRadius: '8px',
+                    border: `1px solid ${inputBorder}`,
+                    backgroundColor: inputBg,
+                    color: textMain,
+                    fontSize: '0.8rem',
+                    width: '230px'
+                  }}
+                />
+              </div>
               <select
-                value={sandboxBlockKey}
-                onChange={(e) => setSandboxBlockKey(e.target.value)}
-                className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white"
+                value={businessFilter}
+                onChange={(e) => setBusinessFilter(e.target.value)}
+                style={{ padding: '0.45rem 0.7rem', borderRadius: '8px', border: `1px solid ${inputBorder}`, backgroundColor: inputBg, color: textMain, fontSize: '0.8rem' }}
               >
-                {allBlocks.map(b => (
-                  <option key={b.blockKey} value={b.blockKey}>
-                    [{b.category}] {b.name} ({b.blockKey})
-                  </option>
-                ))}
+                <option value="ALL">All Businesses</option>
+                <option value="PRO">Pro 3999 Enabled</option>
+                <option value="STANDARD">Standard Single-Page</option>
               </select>
             </div>
-
-            <div className="flex-1 flex flex-col">
-              <label className="block text-xs font-bold text-slate-400 uppercase tracking-wider mb-1.5">
-                JSON Properties & Blueprint Injection
-              </label>
-              <textarea
-                value={sandboxPropsJson}
-                onChange={(e) => handleSandboxPropsChange(e.target.value)}
-                className="w-full flex-1 bg-slate-950 border border-slate-700 rounded-lg p-3 font-mono text-xs text-emerald-400 focus:outline-none focus:border-indigo-500"
-              />
-              {sandboxError && (
-                <p className="text-xs text-red-400 mt-2">Error: {sandboxError}</p>
-              )}
-            </div>
           </div>
 
-          <div className="col-span-7 flex flex-col bg-slate-900 rounded-2xl border border-slate-800 overflow-hidden">
-            <div className="p-3 bg-slate-950 border-b border-slate-800 text-xs font-bold text-slate-400 uppercase tracking-wider">
-              Live Sandbox Preview
-            </div>
-            <div className="flex-1 overflow-y-auto bg-white text-slate-900">
-              <BlockRenderer
-                blockDef={sandboxCurrentBlock}
-                content={sandboxParsedProps}
-                previewMode="desktop"
-                isPreview={true}
-              />
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* =======================================================================
-          SUB-TAB 4: BUSINESS PERMISSIONS
-      ======================================================================= */}
-      {activeSubTab === 'businesses' && (
-        <div className="flex-1 overflow-y-auto p-6 space-y-6">
-          <div className="flex items-center justify-between bg-slate-900 p-4 rounded-xl border border-slate-800">
-            <div>
-              <h2 className="text-base font-bold text-white">Business Website Builder Tiers</h2>
-              <p className="text-xs text-slate-400">Grant business owners access to the Pro 3-Column Studio</p>
-            </div>
-            <div className="relative w-64">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                value={businessSearch}
-                onChange={(e) => setBusinessSearch(e.target.value)}
-                placeholder="Search businesses..."
-                className="w-full bg-slate-950 border border-slate-700 rounded-lg pl-9 pr-3 py-1.5 text-xs text-white"
-              />
-            </div>
-          </div>
-
-          <div className="bg-slate-900 rounded-xl border border-slate-800 overflow-hidden">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-slate-950 text-slate-400 border-b border-slate-800">
-                <tr>
-                  <th className="p-3 font-semibold">Business Name</th>
-                  <th className="p-3 font-semibold">Owner</th>
-                  <th className="p-3 font-semibold">Current Builder Mode</th>
-                  <th className="p-3 font-semibold text-right">Action</th>
+          <div style={{ backgroundColor: cardBg, border: `1px solid ${borderCol}`, borderRadius: '14px', overflowX: 'auto' }}>
+            <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: '0.82rem' }}>
+              <thead>
+                <tr style={{ backgroundColor: subtleBg, borderBottom: `1px solid ${borderCol}`, color: textMuted, fontSize: '0.72rem', textTransform: 'uppercase' }}>
+                  <th style={{ padding: '0.75rem 1rem' }}>Business</th>
+                  <th style={{ padding: '0.75rem 1rem' }}>Owner</th>
+                  <th style={{ padding: '0.75rem 1rem' }}>Builder Tier</th>
+                  <th style={{ padding: '0.75rem 1rem' }}>Plan</th>
+                  <th style={{ padding: '0.75rem 1rem', textAlign: 'right' }}>Action</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-800">
-                {filteredBusinesses.map(bus => (
-                  <tr key={bus.id} className="hover:bg-slate-800/40">
-                    <td className="p-3 font-bold text-white">{bus.name}</td>
-                    <td className="p-3 text-slate-400">{bus.owner?.email || 'N/A'}</td>
-                    <td className="p-3">
-                      <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                        bus.hasAdvancedWebsiteBuilder ? 'bg-indigo-500/20 text-indigo-300' : 'bg-slate-800 text-slate-400'
-                      }`}>
-                        {bus.hasAdvancedWebsiteBuilder ? 'Pro Studio Enabled' : 'Single-Page Standard'}
-                      </span>
-                    </td>
-                    <td className="p-3 text-right">
-                      <button
-                        onClick={() => handleToggleBusinessPermission(bus.id, bus.hasAdvancedWebsiteBuilder)}
-                        className={`px-3 py-1 rounded text-xs font-bold transition-all cursor-pointer ${
-                          bus.hasAdvancedWebsiteBuilder
-                            ? 'bg-red-500/20 text-red-300 hover:bg-red-500/30'
-                            : 'bg-emerald-500/20 text-emerald-300 hover:bg-emerald-500/30'
-                        }`}
-                      >
-                        {bus.hasAdvancedWebsiteBuilder ? 'Revoke Pro' : 'Grant Pro Studio'}
-                      </button>
+              <tbody>
+                {filteredBusinesses.length === 0 ? (
+                  <tr>
+                    <td colSpan={5} style={{ padding: '2rem', textAlign: 'center', color: textMuted }}>
+                      No matching businesses found.
                     </td>
                   </tr>
-                ))}
+                ) : (
+                  filteredBusinesses.map((bus) => {
+                    const hasPro = Boolean(bus.hasAdvancedBuilder);
+                    return (
+                      <tr key={bus.id} style={{ borderBottom: `1px solid ${borderCol}` }}>
+                        <td style={{ padding: '0.75rem 1rem' }}>
+                          <div style={{ fontWeight: 800, color: textMain }}>{bus.name}</div>
+                          <div style={{ fontSize: '0.72rem', color: textMuted }}>{bus.city || '—'}</div>
+                        </td>
+                        <td style={{ padding: '0.75rem 1rem', color: textMuted }}>{bus.owner?.email || 'Unassigned'}</td>
+                        <td style={{ padding: '0.75rem 1rem' }}>
+                          <span
+                            style={{
+                              fontSize: '0.7rem',
+                              fontWeight: 800,
+                              padding: '0.22rem 0.6rem',
+                              borderRadius: '999px',
+                              backgroundColor: hasPro
+                                ? isDark ? 'rgba(99,102,241,0.2)' : '#e0e7ff'
+                                : subtleBg,
+                              color: hasPro ? (isDark ? '#a5b4fc' : '#4338ca') : textMuted
+                            }}
+                          >
+                            {hasPro ? 'Pro 3999 Studio' : 'Single-Page Standard'}
+                          </span>
+                        </td>
+                        <td style={{ padding: '0.75rem 1rem', color: textMuted, fontWeight: 600 }}>
+                          {hasPro ? bus.builderPlan || 'LIFETIME' : '—'}
+                        </td>
+                        <td style={{ padding: '0.75rem 1rem', textAlign: 'right' }}>
+                          {hasPro ? (
+                            <button
+                              type="button"
+                              onClick={() => handleToggleBusinessAccess(bus, false)}
+                              style={{
+                                padding: '0.38rem 0.78rem',
+                                borderRadius: '8px',
+                                border: '1px solid #ef4444',
+                                backgroundColor: 'transparent',
+                                color: '#ef4444',
+                                fontSize: '0.74rem',
+                                fontWeight: 800,
+                                cursor: 'pointer'
+                              }}
+                            >
+                              Revoke Pro
+                            </button>
+                          ) : (
+                            <div style={{ display: 'inline-flex', gap: '0.4rem' }}>
+                              <button
+                                type="button"
+                                onClick={() => handleToggleBusinessAccess(bus, true, 'ANNUAL')}
+                                style={{
+                                  padding: '0.38rem 0.68rem',
+                                  borderRadius: '8px',
+                                  border: `1px solid ${inputBorder}`,
+                                  backgroundColor: subtleBg,
+                                  color: textMain,
+                                  fontSize: '0.74rem',
+                                  fontWeight: 700,
+                                  cursor: 'pointer'
+                                }}
+                              >
+                                Grant 1 Yr
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleToggleBusinessAccess(bus, true, 'LIFETIME')}
+                                style={{
+                                  padding: '0.38rem 0.75rem',
+                                  borderRadius: '8px',
+                                  border: 'none',
+                                  backgroundColor: '#10b981',
+                                  color: '#ffffff',
+                                  fontSize: '0.74rem',
+                                  fontWeight: 800,
+                                  cursor: 'pointer'
+                                }}
+                              >
+                                Grant Lifetime
+                              </button>
+                            </div>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })
+                )}
               </tbody>
             </table>
           </div>
+        </div>
+      )}
+
+      {/* Full-Screen 3999 Composer Modal (Templates & Business Owner Preview) */}
+      {composerModal && (
+        <TemplateComposerModal
+          mode={composerModal.mode}
+          template={composerModal.template}
+          allBlocks={allBlocks}
+          onSaveTemplate={handleSaveTemplate}
+          onClose={() => setComposerModal(null)}
+        />
+      )}
+
+      {/* Toast Feedback */}
+      {toast && (
+        <div
+          style={{
+            position: 'fixed',
+            bottom: '1.5rem',
+            right: '1.5rem',
+            zIndex: 10100,
+            padding: '0.7rem 1.1rem',
+            borderRadius: '10px',
+            backgroundColor: toast.type === 'error' ? '#dc2626' : '#059669',
+            color: '#fff',
+            fontSize: '0.82rem',
+            fontWeight: 700,
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: '0.4rem',
+            boxShadow: '0 10px 25px rgba(0,0,0,0.25)'
+          }}
+        >
+          <CheckCircle size={15} /> {toast.message}
         </div>
       )}
     </div>

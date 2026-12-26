@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import axios from 'axios';
 import * as Sections from './WebsiteSections';
 import { extractColorsFromLogo } from './OnboardingWizard';
-import { default3999Blocks } from '../builder/masterRegistry.jsx';
+import { default3999Blocks, mergeBlocksWithDb } from '../builder/masterRegistry.jsx';
 import BlockRenderer from '../builder/BlockRenderer.jsx';
 import FocusCustomizer from '../builder/FocusCustomizer.jsx';
 import LivePreviewPane from '../builder/LivePreviewPane.jsx';
@@ -64,17 +64,21 @@ export default function WebsiteBuilder({ onBack, theme: appTheme }) {
   const [studioFilterStyle, setStudioFilterStyle] = useState('ALL');
   const [studioFilterFeature, setStudioFilterFeature] = useState('ALL');
 
+  const [availableBlocks, setAvailableBlocks] = useState(() =>
+    default3999Blocks.filter((b) => b.status === 'ACTIVE')
+  );
+
   const [selectedStudioBlocks, setSelectedStudioBlocks] = useState({
-    header: default3999Blocks.find(b => b.blockKey === 'header-1'),
-    hero: default3999Blocks.find(b => b.blockKey === 'hero-1'),
-    aboutUs: default3999Blocks.find(b => b.blockKey === 'about-1'),
-    services: default3999Blocks.find(b => b.blockKey === 'services-1')
+    header: default3999Blocks.find((b) => b.blockKey === 'header-1'),
+    hero: default3999Blocks.find((b) => b.blockKey === 'hero-5'),
+    aboutUs: default3999Blocks.find((b) => b.blockKey === 'about-1'),
+    services: default3999Blocks.find((b) => b.blockKey === 'services-1')
   });
 
   const [studioFocusBlock, setStudioFocusBlock] = useState(null);
 
-  // Business Permissions for Pro Builder
-  const [hasAdvancedBuilder, setHasAdvancedBuilder] = useState(true);
+  // Business Permissions for Pro Builder (loaded from backend Subscription)
+  const [hasAdvancedBuilder, setHasAdvancedBuilder] = useState(false);
 
   useEffect(() => {
     fetchWebsiteData();
@@ -83,14 +87,23 @@ export default function WebsiteBuilder({ onBack, theme: appTheme }) {
   const fetchWebsiteData = async () => {
     try {
       setLoading(true);
-      const res = await axios.get('/api/website');
+      const [res, blocksRes] = await Promise.all([
+        axios.get('/api/website'),
+        axios.get('/api/website/blocks/available').catch(() => ({ data: {} }))
+      ]);
+
+      const mergedActive = mergeBlocksWithDb(blocksRes.data?.blocks || [], { includeDrafts: false });
+      setAvailableBlocks(mergedActive);
+
+      if (blocksRes.data?.hasAdvancedBuilder !== undefined) {
+        setHasAdvancedBuilder(Boolean(blocksRes.data.hasAdvancedBuilder));
+      } else if (res.data?.hasAdvancedBuilder !== undefined) {
+        setHasAdvancedBuilder(Boolean(res.data.hasAdvancedBuilder));
+      }
+
       if (res.data) {
         setWebsite(res.data.website);
-        setBusinessGroup(res.data.businessGroup);
-
-        if (res.data.businessGroup?.hasAdvancedWebsiteBuilder !== undefined) {
-          setHasAdvancedBuilder(Boolean(res.data.businessGroup.hasAdvancedWebsiteBuilder));
-        }
+        setBusinessGroup(res.data.businessGroup || res.data.website?.businessGroup || null);
 
         const wb = res.data.website;
         if (wb) {
@@ -103,14 +116,26 @@ export default function WebsiteBuilder({ onBack, theme: appTheme }) {
           setLogoUrl(wb.logoUrl || res.data.businessGroup?.logoUrl || '');
           setIsPublished(wb.isPublished || false);
 
-          if (wb.headerConfig) setHeaderConfig(wb.headerConfig);
-          if (wb.aboutConfig) setAboutConfig(wb.aboutConfig);
-          if (wb.servicesConfig) setServicesConfig(wb.servicesConfig);
-          if (wb.galleryConfig) setGalleryConfig(wb.galleryConfig);
-          if (wb.contactConfig) setContactConfig(wb.contactConfig);
-
-          if (wb.themeConfig?.studioBlocks) {
-            setSelectedStudioBlocks(prev => ({ ...prev, ...wb.themeConfig.studioBlocks }));
+          // Hydrate previously saved 3999 blocks from WebsiteSection.settings
+          if (Array.isArray(wb.sections) && wb.sections.length > 0) {
+            const sectionMap = { HEADER: 'header', HERO: 'hero', ABOUT: 'aboutUs', SERVICES: 'services' };
+            const hydrated = {};
+            for (const sec of wb.sections) {
+              const slot = sectionMap[sec.type];
+              const bk = sec?.settings?.blockKey;
+              if (slot && bk) {
+                const match = mergedActive.find((b) => b.blockKey === bk) || default3999Blocks.find((b) => b.blockKey === bk);
+                if (match) {
+                  hydrated[slot] = {
+                    ...match,
+                    defaultData: { ...(match.defaultData || {}), ...(sec.settings?.content || {}) }
+                  };
+                }
+              }
+            }
+            if (Object.keys(hydrated).length > 0) {
+              setSelectedStudioBlocks((prev) => ({ ...prev, ...hydrated }));
+            }
           }
         } else if (res.data.businessGroup) {
           const bg = res.data.businessGroup;
@@ -159,25 +184,49 @@ export default function WebsiteBuilder({ onBack, theme: appTheme }) {
         secondaryColor,
         font,
         logoUrl,
-        isPublished: publishStatus,
-        headerConfig,
-        aboutConfig,
-        servicesConfig,
-        galleryConfig,
-        contactConfig,
-        themeConfig: {
-          builderMode: builderStudioMode,
-          studioBlocks: selectedStudioBlocks
-        }
+        isPublished: publishStatus
       };
 
       const res = await axios.post('/api/website', payload);
+
+      // Persist selected Project 3999 modular blocks in WebsiteSection.settings (without disabling other sections)
+      if (builderStudioMode === 'project-3999-studio') {
+        const slotDefs = [
+          { type: 'HEADER', slot: 'header', order: 0 },
+          { type: 'HERO', slot: 'hero', order: 1 },
+          { type: 'ABOUT', slot: 'aboutUs', order: 2 },
+          { type: 'SERVICES', slot: 'services', order: 3 }
+        ];
+        const sectionsPayload = slotDefs
+          .filter((d) => selectedStudioBlocks[d.slot])
+          .map((d) => {
+            const blk = selectedStudioBlocks[d.slot];
+            return {
+              type: d.type,
+              enabled: true,
+              displayOrder: d.order,
+              settings: {
+                blockKey: blk.blockKey,
+                variant: blk.variant,
+                content: blk.defaultData || {}
+              }
+            };
+          });
+
+        if (sectionsPayload.length > 0) {
+          await axios.post('/api/website/sections/save', {
+            sections: sectionsPayload,
+            replaceAll: false
+          });
+        }
+      }
+
       setWebsite(res.data.website);
       setIsPublished(publishStatus);
       setSuccess(publishStatus ? 'Website published successfully!' : 'Changes saved successfully!');
       setTimeout(() => setSuccess(''), 4000);
     } catch (err) {
-      setError(err.response?.data?.message || 'Failed to save website');
+      setError(err.response?.data?.error || err.response?.data?.message || 'Failed to save website');
     } finally {
       setSaving(false);
     }
@@ -232,9 +281,12 @@ export default function WebsiteBuilder({ onBack, theme: appTheme }) {
 
   const currentSelectedBlock = selectedStudioBlocks[currentSectionKey];
 
-  const visibleBlocks = default3999Blocks.filter(b => {
+  const visibleBlocks = availableBlocks.filter((b) => {
     const matchCat = b.category === studioActiveSection;
-    const matchSearch = !studioSearchQuery || b.name.toLowerCase().includes(studioSearchQuery.toLowerCase()) || b.title.toLowerCase().includes(studioSearchQuery.toLowerCase());
+    const matchSearch =
+      !studioSearchQuery ||
+      b.name.toLowerCase().includes(studioSearchQuery.toLowerCase()) ||
+      (b.title || '').toLowerCase().includes(studioSearchQuery.toLowerCase());
     return matchCat && matchSearch;
   });
 
