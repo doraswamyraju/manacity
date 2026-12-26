@@ -32,16 +32,15 @@ const formatNextMonth = (deferMonths = 1) => {
 export default function ClaimPayPage() {
   const { slug } = useParams();
   const location = useLocation();
-  const queryPlan = new URLSearchParams(location.search).get('plan');
+  const rawQueryPlan = String(new URLSearchParams(location.search).get('plan') || '').trim().toUpperCase();
+  const lockedPlanKey = ['PRO_STANDARD', 'PRO_LETSTRACK'].includes(rawQueryPlan) ? rawQueryPlan : null;
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [business, setBusiness] = useState(null);
   const [plans, setPlans] = useState([]);
 
-  const [selectedPlanKey, setSelectedPlanKey] = useState(
-    queryPlan === 'PRO_LETSTRACK' ? 'PRO_LETSTRACK' : 'PRO_STANDARD'
-  );
+  const [selectedPlanKey, setSelectedPlanKey] = useState(lockedPlanKey || 'PRO_STANDARD');
   const [ownerName, setOwnerName] = useState('');
   const [ownerPhone, setOwnerPhone] = useState('');
   const [ownerEmail, setOwnerEmail] = useState('');
@@ -58,13 +57,19 @@ export default function ClaimPayPage() {
   const [submittedForApproval, setSubmittedForApproval] = useState(false);
 
   useEffect(() => {
+    if (lockedPlanKey) {
+      setSelectedPlanKey(lockedPlanKey);
+    }
     setLoading(true);
+    const profileUrl = lockedPlanKey
+      ? `/api/claims/profile/${encodeURIComponent(slug)}?plan=${encodeURIComponent(lockedPlanKey)}`
+      : `/api/claims/profile/${encodeURIComponent(slug)}`;
     axios
-      .get(`/api/claims/profile/${encodeURIComponent(slug)}`)
+      .get(profileUrl)
       .then((res) => {
         setBusiness(res.data?.business || null);
         setPlans(res.data?.plans || []);
-        if (!queryPlan && res.data?.business?.selectedPlanKey) {
+        if (!lockedPlanKey && res.data?.business?.selectedPlanKey) {
           if (['PRO_STANDARD', 'PRO_LETSTRACK'].includes(res.data.business.selectedPlanKey)) {
             setSelectedPlanKey(res.data.business.selectedPlanKey);
           }
@@ -74,12 +79,20 @@ export default function ClaimPayPage() {
         setError(err.response?.data?.error || 'Could not load this business profile.');
       })
       .finally(() => setLoading(false));
-  }, [slug, queryPlan]);
+  }, [slug, lockedPlanKey]);
 
-  const activePlan = plans.find((p) => p.planKey === selectedPlanKey) || plans[0];
+  const visiblePlans = lockedPlanKey
+    ? plans.filter((p) => p.planKey === lockedPlanKey)
+    : plans;
+  const isSinglePlan = visiblePlans.length === 1;
+  const activePlan = visiblePlans.find((p) => p.planKey === selectedPlanKey) || visiblePlans[0];
 
   const handlePayAndClaim = async (e) => {
     e.preventDefault();
+    if (!activePlan) {
+      setPayError('Selected payment package is currently unavailable.');
+      return;
+    }
     if (!ownerName.trim() || !ownerPhone.trim() || !ownerEmail.trim()) {
       setPayError('Please enter your Name, 10-digit Mobile, and Email Address before paying.');
       return;
@@ -87,8 +100,9 @@ export default function ClaimPayPage() {
     setPaying(true);
     setPayError('');
     try {
+      const targetPlanKey = activePlan.planKey;
       const result = await startRazorpayCheckout({
-        planKey: selectedPlanKey,
+        planKey: targetPlanKey,
         purpose: business?.isAllotted === false ? 'PROFILE_CLAIM' : 'BUSINESS_ONBOARDING',
         businessGroupId: business?.id,
         customerName: ownerName.trim(),
@@ -102,7 +116,7 @@ export default function ClaimPayPage() {
       }
 
       if (result.verified) {
-        setPaidTx(result.transaction || { invoiceNumber: 'PAID', planKey: selectedPlanKey });
+        setPaidTx(result.transaction || { invoiceNumber: 'PAID', planKey: targetPlanKey });
       }
     } catch (err) {
       setPayError(err.message || 'Payment could not be completed. Please try again.');
@@ -281,22 +295,31 @@ export default function ClaimPayPage() {
             ) : (
               /* STEP 1: PACKAGE SELECTOR (₹3,000 vs ₹6,000 + ₹499/mo AutoPay) & RAZORPAY CHECKOUT */
               <form onSubmit={handlePayAndClaim} style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '1rem' }}>
-                  {plans.map((plan) => {
-                    const isSelected = selectedPlanKey === plan.planKey;
+                <div
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: isSinglePlan ? '1fr' : 'repeat(auto-fit, minmax(300px, 1fr))',
+                    gap: '1rem',
+                    ...(isSinglePlan ? { maxWidth: '540px', width: '100%', margin: '0 auto' } : {})
+                  }}
+                >
+                  {visiblePlans.map((plan) => {
+                    const isSelected = isSinglePlan || selectedPlanKey === plan.planKey;
                     const isLetsTrack = plan.planKey === 'PRO_LETSTRACK';
                     const nextDate = formatNextMonth(plan.deferFirstChargeMonths ?? 1);
 
                     return (
                       <div
                         key={plan.planKey}
-                        onClick={() => setSelectedPlanKey(plan.planKey)}
+                        onClick={() => {
+                          if (!lockedPlanKey) setSelectedPlanKey(plan.planKey);
+                        }}
                         style={{
                           backgroundColor: '#ffffff',
                           borderRadius: '18px',
                           border: isSelected ? '2.5px solid #2563eb' : '1px solid #e2e8f0',
                           padding: '1.35rem',
-                          cursor: 'pointer',
+                          cursor: lockedPlanKey ? 'default' : 'pointer',
                           boxShadow: isSelected ? '0 12px 30px rgba(37, 99, 235, 0.14)' : '0 4px 12px rgba(15,23,42,0.04)',
                           display: 'flex',
                           flexDirection: 'column',
@@ -309,7 +332,13 @@ export default function ClaimPayPage() {
                             <span style={{ fontSize: '0.7rem', fontWeight: 900, padding: '0.2rem 0.6rem', borderRadius: '8px', backgroundColor: isLetsTrack ? '#ecfdf5' : '#eff6ff', color: isLetsTrack ? '#047857' : '#1d4ed8' }}>
                               {isLetsTrack ? '⚡ INCLUDES LETSTRACK LIVE CHAT' : 'STANDARD PRO PACKAGE'}
                             </span>
-                            <input type="radio" name="claimPlan" checked={isSelected} onChange={() => setSelectedPlanKey(plan.planKey)} style={{ width: '18px', height: '18px', accentColor: '#2563eb' }} />
+                            {isSinglePlan ? (
+                              <span style={{ fontSize: '0.7rem', fontWeight: 800, color: '#2563eb', display: 'inline-flex', alignItems: 'center', gap: '0.25rem' }}>
+                                <CheckCircle2 size={15} color="#2563eb" /> Selected Package
+                              </span>
+                            ) : (
+                              <input type="radio" name="claimPlan" checked={isSelected} onChange={() => setSelectedPlanKey(plan.planKey)} style={{ width: '18px', height: '18px', accentColor: '#2563eb' }} />
+                            )}
                           </div>
 
                           <h2 style={{ margin: '0 0 0.35rem', fontSize: '1.18rem', fontWeight: 900, color: '#0f172a' }}>{plan.title}</h2>

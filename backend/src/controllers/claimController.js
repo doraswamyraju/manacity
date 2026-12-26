@@ -40,16 +40,23 @@ exports.getClaimableProfileBySlug = async (req, res) => {
     const { seedDefaultPaymentPlans } = require('./paymentController');
     await seedDefaultPaymentPlans();
 
+    const rawPlan = String(req.query.plan || '').trim().toUpperCase();
+    const requestedPlanKey = ['PRO_STANDARD', 'PRO_LETSTRACK'].includes(rawPlan) ? rawPlan : null;
+
     const [heldLeadsCount, plans] = await Promise.all([
       prisma.lead.count({ where: { businessGroupId: bg.id, heldForClaim: true } }).catch(() => 0),
       prisma.platformPlanPriceConfig.findMany({
-        where: { planKey: { in: ['PRO_STANDARD', 'PRO_LETSTRACK'] }, isActive: true },
+        where: {
+          planKey: requestedPlanKey ? requestedPlanKey : { in: ['PRO_STANDARD', 'PRO_LETSTRACK'] },
+          isActive: true
+        },
         orderBy: { onboardingFeeInr: 'asc' }
       })
     ]);
 
     return res.json({
       status: 'success',
+      lockedPlanKey: requestedPlanKey,
       business: {
         id: bg.id,
         name: bg.name,
