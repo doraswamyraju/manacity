@@ -512,25 +512,71 @@ exports.renderPublicWebsite = async (req, res) => {
     // Clean subdomain: strip .manacity.in if present, clean lowercase
     const cleanSub = rawSubdomain.replace(/\.manacity\.in$/, '').trim().toLowerCase();
 
+    // Helper: pick the highest-priority LIVE / PAID / newest BusinessGroup when multiple records match a slug
+    const pickBestBusinessGroupId = async (candidateIds = []) => {
+      const uniqueIds = Array.from(new Set(candidateIds.filter(Boolean)));
+      if (uniqueIds.length === 0) return null;
+      if (uniqueIds.length === 1) return uniqueIds[0];
+
+      const bgs = await prisma.businessGroup.findMany({
+        where: { id: { in: uniqueIds } },
+        select: {
+          id: true,
+          status: true,
+          isAllotted: true,
+          hasLetsTrackAddon: true,
+          letsTrackApiKey: true,
+          createdAt: true,
+          subscriptions: {
+            where: { status: 'ACTIVE' },
+            select: { tier: true, status: true, hasLetsTrack: true }
+          }
+        }
+      });
+
+      if (bgs.length === 0) return uniqueIds[0];
+
+      const scoreBg = (b) => {
+        let score = 0;
+        if (b.status === 'LIVE') score += 1000;
+        else if (b.status !== 'DISABLED') score += 200;
+        if (b.isAllotted !== false) score += 100;
+        const isPro = Array.isArray(b.subscriptions) && b.subscriptions.some((s) => s.status === 'ACTIVE' && String(s.tier || 'FREE').toUpperCase() !== 'FREE');
+        if (isPro) score += 500;
+        if (b.hasLetsTrackAddon || (Array.isArray(b.subscriptions) && b.subscriptions.some((s) => s.hasLetsTrack))) score += 250;
+        if (b.letsTrackApiKey) score += 100;
+        return score;
+      };
+
+      bgs.sort((a, b) => {
+        const diff = scoreBg(b) - scoreBg(a);
+        if (diff !== 0) return diff;
+        return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+      });
+
+      return bgs[0].id;
+    };
+
     // Step 1: Direct Website query by exact subdomain or customDomain
-    let website = await prisma.website.findFirst({
+    const exactWebsites = await prisma.website.findMany({
       where: {
         OR: [
           { subdomain: cleanSub },
           { customDomain: cleanSub }
         ]
-      }
+      },
+      select: { businessGroupId: true }
     });
 
-    let targetBusinessGroupId = website?.businessGroupId;
+    let targetBusinessGroupId = await pickBestBusinessGroupId(exactWebsites.map((w) => w.businessGroupId));
 
     // Step 2: Query DirectoryListing by exact slug
     if (!targetBusinessGroupId) {
-      const dl = await prisma.directoryListing.findFirst({
+      const exactListings = await prisma.directoryListing.findMany({
         where: { slug: cleanSub },
         select: { businessGroupId: true }
       });
-      if (dl) targetBusinessGroupId = dl.businessGroupId;
+      targetBusinessGroupId = await pickBestBusinessGroupId(exactListings.map((l) => l.businessGroupId));
     }
 
     // Step 3: Query BusinessGroup by ID (if 24-char ObjectId)
@@ -542,42 +588,46 @@ exports.renderPublicWebsite = async (req, res) => {
       if (bgById) targetBusinessGroupId = bgById.id;
     }
 
-    // Step 4: Fuzzy word matching across all Websites, Listings & BusinessGroups
+    // Step 4: Fuzzy word matching across ALL Websites, Listings & BusinessGroups (ranking LIVE + PRO + LetsTrack first)
     if (!targetBusinessGroupId) {
-      const allWebsites = await prisma.website.findMany({ select: { id: true, subdomain: true, businessGroupId: true } });
-      const allListings = await prisma.directoryListing.findMany({ select: { id: true, slug: true, businessGroupId: true } });
-      const allBgs = await prisma.businessGroup.findMany({ select: { id: true, name: true } });
+      const [allWebsites, allListings, allBgs] = await Promise.all([
+        prisma.website.findMany({ select: { id: true, subdomain: true, businessGroupId: true } }),
+        prisma.directoryListing.findMany({ select: { id: true, slug: true, businessGroupId: true } }),
+        prisma.businessGroup.findMany({ select: { id: true, name: true } })
+      ]);
 
       // Clean keywords from cleanSub (e.g. ['rajugari', 'ventures'])
       const keywords = cleanSub.split(/[^a-z0-9]+/).filter(w => w.length > 2);
+      const fuzzyCandidates = [];
 
-      // Match Website subdomains
-      const matchedWeb = allWebsites.find(w => {
-        if (!w.subdomain) return false;
+      // Collect all matching Website subdomains
+      for (const w of allWebsites) {
+        if (!w.subdomain) continue;
         const sub = w.subdomain.toLowerCase();
-        return sub === cleanSub || cleanSub.startsWith(sub) || sub.startsWith(cleanSub) || keywords.every(kw => sub.includes(kw));
-      });
-      if (matchedWeb) targetBusinessGroupId = matchedWeb.businessGroupId;
-
-      // Match DirectoryListing slugs
-      if (!targetBusinessGroupId) {
-        const matchedListing = allListings.find(l => {
-          if (!l.slug) return false;
-          const slug = l.slug.toLowerCase();
-          return slug === cleanSub || cleanSub.startsWith(slug) || slug.startsWith(cleanSub) || keywords.every(kw => slug.includes(kw));
-        });
-        if (matchedListing) targetBusinessGroupId = matchedListing.businessGroupId;
+        if (sub === cleanSub || cleanSub.startsWith(sub) || sub.startsWith(cleanSub) || (keywords.length > 0 && keywords.every(kw => sub.includes(kw)))) {
+          fuzzyCandidates.push(w.businessGroupId);
+        }
       }
 
-      // Match BusinessGroup names
-      if (!targetBusinessGroupId) {
-        const matchedBg = allBgs.find(b => {
-          if (!b.name) return false;
-          const nameSlug = b.name.toLowerCase().replace(/[^a-z0-9]+/g, '-');
-          return keywords.every(kw => nameSlug.includes(kw));
-        });
-        if (matchedBg) targetBusinessGroupId = matchedBg.id;
+      // Collect all matching DirectoryListing slugs
+      for (const l of allListings) {
+        if (!l.slug) continue;
+        const slug = l.slug.toLowerCase();
+        if (slug === cleanSub || cleanSub.startsWith(slug) || slug.startsWith(cleanSub) || (keywords.length > 0 && keywords.every(kw => slug.includes(kw)))) {
+          fuzzyCandidates.push(l.businessGroupId);
+        }
       }
+
+      // Collect all matching BusinessGroup names
+      for (const b of allBgs) {
+        if (!b.name) continue;
+        const nameSlug = b.name.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+        if (nameSlug === cleanSub || nameSlug.startsWith(cleanSub) || (keywords.length > 0 && keywords.every(kw => nameSlug.includes(kw)))) {
+          fuzzyCandidates.push(b.id);
+        }
+      }
+
+      targetBusinessGroupId = await pickBestBusinessGroupId(fuzzyCandidates);
     }
 
     if (!targetBusinessGroupId) {

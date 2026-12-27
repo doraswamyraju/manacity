@@ -167,7 +167,8 @@ function BusinessesTab({ businesses, setBusinesses, searchQuery, setSearchQuery,
                   hasLetsTrackAddon: Boolean(u.hasLetsTrackAddon),
                   hasLetsTrackKey: Boolean(u.hasLetsTrackKey),
                   letsTrackTenantId: u.letsTrackTenantId || null,
-                  letsTrackActive: Boolean(u.letsTrackActive)
+                  letsTrackActive: Boolean(u.letsTrackActive),
+                  email: u.email || b.email
                 }
               : b
           )
@@ -176,6 +177,7 @@ function BusinessesTab({ businesses, setBusinesses, searchQuery, setSearchQuery,
           prev
             ? {
                 ...prev,
+                email: u.email || prev.email,
                 effectivePackageKey: u.effectivePackageKey,
                 hasLetsTrackAddon: Boolean(u.hasLetsTrackAddon),
                 hasLetsTrackKey: Boolean(u.hasLetsTrackKey),
@@ -2757,8 +2759,16 @@ function BusinessesTab({ businesses, setBusinesses, searchQuery, setSearchQuery,
                 <h3 style={{ margin: 0, fontSize: '1.12rem', fontWeight: 900, display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
                   <Zap size={18} color="#10b981" /> Activate Business Package
                 </h3>
-                <div style={{ fontSize: '0.78rem', color: textMuted, marginTop: '0.18rem' }}>
-                  {packageTarget.name}
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap', marginTop: '0.18rem' }}>
+                  <span style={{ fontSize: '0.78rem', color: textMuted }}>{packageTarget.name}</span>
+                  <a
+                    href={`/site/${packageTarget.directoryListing?.slug || packageTarget.id}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    style={{ fontSize: '0.73rem', fontWeight: 800, color: '#38bdf8', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: '0.2rem' }}
+                  >
+                    Open Live Page <ExternalLink size={11} />
+                  </a>
                 </div>
               </div>
               <button type="button" onClick={() => setPackageTarget(null)} style={{ background: 'none', border: 'none', color: textMuted, cursor: 'pointer' }}>

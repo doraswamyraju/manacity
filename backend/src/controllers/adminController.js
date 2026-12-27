@@ -959,6 +959,8 @@ exports.activateBusinessPackage = async (req, res) => {
       }
     }
 
+    const cleanedLtEmail = letsTrackAdminEmail ? String(letsTrackAdminEmail).trim().toLowerCase() : '';
+
     const updated = await prisma.businessGroup.update({
       where: { id },
       data: {
@@ -971,6 +973,7 @@ exports.activateBusinessPackage = async (req, res) => {
               paymentMode: bg.paymentMode === 'PAID_APPROVED' ? 'PAID_APPROVED' : 'BYPASSED'
             }
           : {}),
+        ...(includesLetsTrack && cleanedLtEmail ? { email: cleanedLtEmail } : {}),
         selectedPlanKey: isPaid ? planKey : null,
         hasLetsTrackAddon: includesLetsTrack,
         letsTrackApiKey: finalLetsTrackApiKey,
