@@ -378,7 +378,6 @@ exports.importGooglePlaces = async (req, res) => {
         : {
             status: 'PENDING_APPROVAL',
             approvalStatus: 'PENDING_APPROVAL',
-            isVerified: false,
             paymentMode: existingGroup.paymentMode || 'REQUIRED'
           };
 
@@ -422,8 +421,8 @@ exports.importGooglePlaces = async (req, res) => {
     } else {
       // Create brand NEW business group for owner (held in PENDING_APPROVAL until payment + Super Admin approval)
       const initialApprovalFields = isSuperAdminRequester
-        ? { status: 'LIVE', approvalStatus: 'APPROVED', isVerified: true }
-        : { status: 'PENDING_APPROVAL', approvalStatus: 'PENDING_APPROVAL', isVerified: false, paymentMode: 'REQUIRED', sourceType: 'ORGANIC' };
+        ? { status: 'LIVE', approvalStatus: 'APPROVED' }
+        : { status: 'PENDING_APPROVAL', approvalStatus: 'PENDING_APPROVAL', paymentMode: 'REQUIRED', sourceType: 'ORGANIC' };
 
       try {
           businessGroup = await prisma.businessGroup.create({

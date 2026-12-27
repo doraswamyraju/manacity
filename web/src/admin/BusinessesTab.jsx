@@ -195,9 +195,11 @@ function BusinessesTab({ businesses, setBusinesses, searchQuery, setSearchQuery,
         }, 900);
       }
     } catch (err) {
+      const serverErr = err.response?.data?.error || 'Failed to update business package.';
+      const serverDetails = err.response?.data?.details ? ` (${err.response.data.details})` : '';
       setPackageFeedback({
         type: 'error',
-        text: err.response?.data?.error || 'Failed to update business package.'
+        text: `${serverErr}${serverDetails}`
       });
     } finally {
       setPackageBusy(false);

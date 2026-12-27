@@ -968,7 +968,6 @@ exports.activateBusinessPackage = async (req, res) => {
               approvalStatus: 'APPROVED',
               isAllotted: true,
               claimStatus: 'CLAIMED',
-              isVerified: true,
               paymentMode: bg.paymentMode === 'PAID_APPROVED' ? 'PAID_APPROVED' : 'BYPASSED'
             }
           : {}),

@@ -257,7 +257,6 @@ exports.getOnboardingState = async (req, res) => {
           ownerId,
           status: 'PENDING_APPROVAL',
           approvalStatus: 'PENDING_APPROVAL',
-          isVerified: false,
           paymentMode: 'REQUIRED',
           sourceType: 'ORGANIC'
         },
@@ -330,7 +329,6 @@ exports.saveOnboardingStep = async (req, res) => {
           ownerId,
           status: 'PENDING_APPROVAL',
           approvalStatus: 'PENDING_APPROVAL',
-          isVerified: false,
           paymentMode: 'REQUIRED',
           sourceType: 'ORGANIC'
         }
@@ -581,8 +579,7 @@ exports.completeOnboarding = async (req, res) => {
         isSetupComplete: true,
         setupStep: 6,
         status: isAlreadyLiveApproved ? 'LIVE' : 'PENDING_APPROVAL',
-        approvalStatus: isAlreadyLiveApproved ? 'APPROVED' : 'PENDING_APPROVAL',
-        isVerified: isAlreadyLiveApproved ? true : false
+        approvalStatus: isAlreadyLiveApproved ? 'APPROVED' : 'PENDING_APPROVAL'
       }
     });
 

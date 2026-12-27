@@ -62,7 +62,6 @@ exports.register = async (req, res) => {
           email: normalizedEmail,
           status: 'PENDING_APPROVAL',
           approvalStatus: 'PENDING_APPROVAL',
-          isVerified: false,
           paymentMode: 'REQUIRED',
           sourceType: 'ORGANIC'
         }
@@ -292,7 +291,6 @@ exports.googleAuth = async (req, res) => {
               email: email,
               status: 'PENDING_APPROVAL',
               approvalStatus: 'PENDING_APPROVAL',
-              isVerified: false,
               paymentMode: 'REQUIRED',
               sourceType: 'ORGANIC'
             }
