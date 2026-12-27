@@ -1,6 +1,10 @@
 const { PrismaClient } = require('@prisma/client');
 const bcrypt = require('bcryptjs');
-const { provisionLetsTrackTenant } = require('../services/letsTrackService');
+const {
+  provisionLetsTrackTenant,
+  provisionLetsTrackTenantWithDetails,
+  isDuplicateLetsTrackAssignment
+} = require('../services/letsTrackService');
 const prisma = new PrismaClient();
 
 // 1. Retrieve system analytics and platform health metrics
@@ -176,6 +180,20 @@ exports.getBusinesses = async (req, res) => {
       );
       const activeSub = b.subscriptions?.[0];
       const latestPay = latestPaymentByBg[b.id] || null;
+      const isProActive = Boolean(
+        activeSub &&
+        activeSub.status === 'ACTIVE' &&
+        String(activeSub.tier || 'FREE').toUpperCase() !== 'FREE'
+      );
+      const hasLetsTrackEntitled = Boolean(b.hasLetsTrackAddon || activeSub?.hasLetsTrack);
+      const effectivePackageKey = !isProActive
+        ? 'FREE'
+        : hasLetsTrackEntitled || b.selectedPlanKey === 'PRO_LETSTRACK'
+          ? 'PRO_LETSTRACK'
+          : 'PRO_STANDARD';
+      const letsTrackActive = Boolean(
+        b.isAllotted !== false && isProActive && hasLetsTrackEntitled && b.letsTrackApiKey
+      );
       const liveTrackingActive = Boolean(
         activeSub?.hasLiveTracking &&
         (!activeSub.liveTrackingExpiresAt || new Date(activeSub.liveTrackingExpiresAt) > new Date())
@@ -185,8 +203,14 @@ exports.getBusinesses = async (req, res) => {
         status: b.status || 'LIVE',
         approvalStatus: b.approvalStatus || (b.status === 'PENDING_APPROVAL' ? 'PENDING_APPROVAL' : 'APPROVED'),
         selectedPlanKey: b.selectedPlanKey || latestPay?.planKey || null,
+        effectivePackageKey,
+        activePlanTier: activeSub?.tier || 'FREE',
+        isProActive,
         paymentMode: b.paymentMode || 'BYPASSED',
-        hasLetsTrackAddon: Boolean(b.hasLetsTrackAddon || activeSub?.hasLetsTrack),
+        hasLetsTrackAddon: hasLetsTrackEntitled,
+        hasLetsTrackKey: Boolean(b.letsTrackApiKey),
+        letsTrackTenantId: b.letsTrackTenantId || null,
+        letsTrackActive,
         quickServiceRequestStatus: b.quickServiceRequestStatus || null,
         latestPayment: latestPay
           ? {
@@ -816,36 +840,234 @@ exports.reviewBusinessApproval = async (req, res) => {
     }
 
     // Provision isolated LetsTrack tenant ONLY when PRO_LETSTRACK (₹6,000 + ₹499/mo) is approved!
-    if (includesLetsTrack && targetOwner && targetOwner.role !== 'SUPER_ADMIN' && !updated.letsTrackApiKey) {
+    let finalLetsTrackKey = updated.letsTrackApiKey || null;
+    let letsTrackWarning = null;
+    if (includesLetsTrack && !finalLetsTrackKey) {
       const slug = updated.directoryListing?.slug || updated.id;
-      provisionLetsTrackTenant({
+      const ltEmail = (targetOwner?.email || updated.email || '').trim().toLowerCase();
+      const ltRes = await provisionLetsTrackTenantWithDetails({
         businessGroupId: updated.id,
         businessGroup: updated,
         ownerUser: targetOwner,
         businessName: updated.name,
         domain: `https://manacity.in/site/${slug}`,
-        ownerName: targetOwner.name || updated.name,
-        ownerEmail: targetOwner.email
-      })
-        .then(async (ltRes) => {
-          if (ltRes && ltRes.apiKey) {
-            await prisma.businessGroup.update({
-              where: { id: updated.id },
-              data: { letsTrackApiKey: ltRes.apiKey, letsTrackTenantId: ltRes.tenantId }
-            });
-          }
-        })
-        .catch((err) => console.warn('Approval LetsTrack provisioning warning:', err.message));
+        ownerName: targetOwner?.name || updated.name,
+        ownerEmail: ltEmail,
+        allowSuperAdminExplicit: true
+      });
+      if (ltRes.ok && ltRes.apiKey) {
+        finalLetsTrackKey = ltRes.apiKey;
+        await prisma.businessGroup.update({
+          where: { id: updated.id },
+          data: { letsTrackApiKey: ltRes.apiKey, letsTrackTenantId: ltRes.tenantId }
+        });
+      } else {
+        letsTrackWarning = ltRes.error;
+      }
     }
 
     return res.json({
       status: 'success',
-      message: `"${updated.name}" approved & LIVE (${includesLetsTrack ? 'Pro + LetsTrack' : 'Standard Pro'}).`,
-      business: updated
+      letsTrackActive: Boolean(includesLetsTrack && finalLetsTrackKey),
+      letsTrackWarning,
+      message: `"${updated.name}" approved & LIVE (${includesLetsTrack ? 'Pro + LetsTrack' : 'Standard Pro'}).${letsTrackWarning ? ` LetsTrack note: ${letsTrackWarning}` : ''}`,
+      business: {
+        ...updated,
+        effectivePackageKey: effectivePlanKey,
+        activePlanTier: 'PREMIUM',
+        isProActive: true,
+        hasAdvancedBuilder: true,
+        hasLiveTracking: true,
+        hasLetsTrackKey: Boolean(finalLetsTrackKey),
+        letsTrackActive: Boolean(includesLetsTrack && finalLetsTrackKey)
+      }
     });
   } catch (error) {
     console.error('Review business approval error:', error);
     return res.status(500).json({ error: 'Failed to process business approval.' });
+  }
+};
+
+// 4g. Super Admin Direct Package Activation (₹3,000 Standard Pro / ₹6,000 Pro + LetsTrack / Free)
+exports.activateBusinessPackage = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const {
+      planKey,
+      letsTrackAdminEmail,
+      manualLetsTrackApiKey,
+      reprovisionLetsTrack = false,
+      note
+    } = req.body;
+
+    if (!['PRO_STANDARD', 'PRO_LETSTRACK', 'FREE'].includes(planKey)) {
+      return res.status(400).json({ error: 'planKey must be PRO_STANDARD, PRO_LETSTRACK, or FREE.' });
+    }
+
+    const bg = await prisma.businessGroup.findUnique({
+      where: { id },
+      include: {
+        owner: { select: { id: true, name: true, email: true, role: true } },
+        directoryListing: true,
+        subscriptions: { orderBy: { createdAt: 'desc' } }
+      }
+    });
+
+    if (!bg) {
+      return res.status(404).json({ error: 'Business profile not found.' });
+    }
+
+    const isPaid = planKey !== 'FREE';
+    const includesLetsTrack = planKey === 'PRO_LETSTRACK';
+
+    let finalLetsTrackApiKey = includesLetsTrack ? (bg.letsTrackApiKey || null) : null;
+    let finalLetsTrackTenantId = includesLetsTrack ? (bg.letsTrackTenantId || null) : null;
+    let letsTrackWarning = null;
+
+    if (includesLetsTrack) {
+      const cleanedManualKey = manualLetsTrackApiKey ? String(manualLetsTrackApiKey).trim() : '';
+      if (cleanedManualKey) {
+        const isDup = await isDuplicateLetsTrackAssignment({
+          businessGroupId: bg.id,
+          apiKey: cleanedManualKey
+        });
+        if (isDup) {
+          return res.status(409).json({
+            error: 'That LetsTrack Widget API Key is already assigned to another business on ManaCity. Each business must use a unique LetsTrack tenant key.'
+          });
+        }
+        finalLetsTrackApiKey = cleanedManualKey;
+      } else if (!finalLetsTrackApiKey || reprovisionLetsTrack) {
+        const slug = bg.directoryListing?.slug || bg.id;
+        const targetEmail = (letsTrackAdminEmail || bg.email || bg.owner?.email || '').trim().toLowerCase();
+        const ltRes = await provisionLetsTrackTenantWithDetails({
+          businessGroupId: bg.id,
+          businessGroup: { ...bg, isAllotted: true },
+          ownerUser: bg.owner,
+          businessName: bg.name,
+          domain: `https://manacity.in/site/${slug}`,
+          ownerName: bg.owner?.name || bg.name,
+          ownerEmail: targetEmail,
+          allowSuperAdminExplicit: true
+        });
+        if (ltRes.ok && ltRes.apiKey) {
+          finalLetsTrackApiKey = ltRes.apiKey;
+          finalLetsTrackTenantId = ltRes.tenantId;
+        } else {
+          letsTrackWarning = ltRes.error || 'Could not auto-provision LetsTrack tenant.';
+        }
+      }
+    }
+
+    const updated = await prisma.businessGroup.update({
+      where: { id },
+      data: {
+        ...(isPaid
+          ? {
+              status: 'LIVE',
+              approvalStatus: 'APPROVED',
+              isAllotted: true,
+              claimStatus: 'CLAIMED',
+              isVerified: true,
+              paymentMode: bg.paymentMode === 'PAID_APPROVED' ? 'PAID_APPROVED' : 'BYPASSED'
+            }
+          : {}),
+        selectedPlanKey: isPaid ? planKey : null,
+        hasLetsTrackAddon: includesLetsTrack,
+        letsTrackApiKey: finalLetsTrackApiKey,
+        letsTrackTenantId: finalLetsTrackTenantId
+      },
+      include: {
+        owner: { select: { id: true, name: true, email: true, role: true } },
+        directoryListing: true
+      }
+    });
+
+    const latestSub = bg.subscriptions?.[0];
+    const subData = isPaid
+      ? {
+          tier: 'PREMIUM',
+          status: 'ACTIVE',
+          locationLimit: 10,
+          websiteLimit: 5,
+          hasAdvancedBuilder: true,
+          advancedBuilderPlan: includesLetsTrack ? 'PRO_LETSTRACK_ADMIN' : 'PRO_STANDARD_ADMIN',
+          hasLiveTracking: true,
+          liveTrackingPlan: 'MONTHLY',
+          hasLetsTrack: includesLetsTrack,
+          monthlyAmountInr: 499
+        }
+      : {
+          tier: 'FREE',
+          status: 'ACTIVE',
+          locationLimit: 1,
+          websiteLimit: 1,
+          hasAdvancedBuilder: false,
+          advancedBuilderPlan: null,
+          hasLiveTracking: false,
+          liveTrackingPlan: null,
+          hasLetsTrack: false,
+          monthlyAmountInr: 0
+        };
+
+    if (latestSub) {
+      await prisma.subscription.update({ where: { id: latestSub.id }, data: subData });
+    } else {
+      await prisma.subscription.create({ data: { businessGroupId: id, ...subData } });
+    }
+
+    if (isPaid) {
+      await prisma.paymentTransaction.create({
+        data: {
+          businessGroupId: id,
+          userId: req.user?.id || null,
+          purpose: 'ADMIN_PACKAGE_ACTIVATION',
+          planKey,
+          planTitle: includesLetsTrack
+            ? 'ManaCity Pro + LetsTrack (₹6,000 + ₹499/mo — Admin Activated)'
+            : 'ManaCity Standard Pro (₹3,000 + ₹499/mo — Admin Activated)',
+          billingMode: 'ONE_TIME',
+          onboardingFeeInr: includesLetsTrack ? 6000 : 3000,
+          monthlyAmountInr: 499,
+          amountPaidInr: 0,
+          status: 'MANUAL_OVERRIDE',
+          customerName: updated.name,
+          customerEmail: updated.email || updated.owner?.email || null,
+          customerPhone: updated.mobileNumber || null,
+          notes: note ? String(note).trim() : 'Activated by Super Admin from All Businesses'
+        }
+      }).catch(() => {});
+    }
+
+    const letsTrackActive = Boolean(isPaid && includesLetsTrack && finalLetsTrackApiKey);
+
+    return res.json({
+      status: 'success',
+      letsTrackActive,
+      letsTrackWarning,
+      message: !isPaid
+        ? `"${updated.name}" switched to Free tier (Pro & LetsTrack disabled).`
+        : includesLetsTrack
+          ? letsTrackActive
+            ? `"${updated.name}" activated on ₹6,000 Pro + LetsTrack! LetsTrack widget is now LIVE.`
+            : `"${updated.name}" activated on ₹6,000 Pro + LetsTrack, but LetsTrack widget key could not be auto-provisioned: ${letsTrackWarning}`
+          : `"${updated.name}" activated on ₹3,000 Standard Pro (without LetsTrack).`,
+      business: {
+        ...updated,
+        effectivePackageKey: planKey,
+        activePlanTier: isPaid ? 'PREMIUM' : 'FREE',
+        isProActive: isPaid,
+        hasAdvancedBuilder: isPaid,
+        hasLiveTracking: isPaid,
+        hasLetsTrackAddon: includesLetsTrack,
+        hasLetsTrackKey: Boolean(finalLetsTrackApiKey),
+        letsTrackTenantId: finalLetsTrackTenantId,
+        letsTrackActive
+      }
+    });
+  } catch (error) {
+    console.error('Activate business package error:', error);
+    return res.status(500).json({ error: 'Failed to activate business package.', details: error?.message });
   }
 };
 

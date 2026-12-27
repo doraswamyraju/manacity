@@ -10,16 +10,16 @@ const isVrHereBusiness = (name = '') => /vr\s*here/i.test(String(name));
  * Strictly blocks Super Admin accounts, unallotted/unclaimed profiles, and placeholder emails
  * so they can NEVER bind to the VR Here / Super Admin LetsTrack tenant.
  */
-function shouldProvisionLetsTrackForBusiness({ businessGroup, ownerUser, ownerEmail }) {
+function shouldProvisionLetsTrackForBusiness({ businessGroup, ownerUser, ownerEmail, allowSuperAdminExplicit = false }) {
   if (!businessGroup) return { allowed: false, reason: 'Missing businessGroup' };
   if (businessGroup.isAllotted === false) {
     return { allowed: false, reason: 'Business is unallotted/unclaimed' };
   }
-  if (ownerUser && ownerUser.role === 'SUPER_ADMIN' && !isVrHereBusiness(businessGroup.name)) {
+  if (!allowSuperAdminExplicit && ownerUser && ownerUser.role === 'SUPER_ADMIN' && !isVrHereBusiness(businessGroup.name)) {
     return { allowed: false, reason: 'Owner is SUPER_ADMIN (blocked to prevent shared VR Here tenant collision)' };
   }
 
-  const email = (ownerEmail || ownerUser?.email || businessGroup.email || '').trim().toLowerCase();
+  const email = (ownerEmail || businessGroup.email || ownerUser?.email || '').trim().toLowerCase();
   if (!email || email === 'business@manacity.in') {
     return { allowed: false, reason: 'Missing or placeholder owner email' };
   }
@@ -28,7 +28,7 @@ function shouldProvisionLetsTrackForBusiness({ businessGroup, ownerUser, ownerEm
     .split(',')
     .map((e) => e.trim().toLowerCase())
     .filter(Boolean);
-  if (excludedEmails.includes(email) && !isVrHereBusiness(businessGroup.name)) {
+  if (!allowSuperAdminExplicit && excludedEmails.includes(email) && !isVrHereBusiness(businessGroup.name)) {
     return { allowed: false, reason: `Owner email ${email} is in LETSTRACK_EXCLUDED_EMAILS` };
   }
 
@@ -75,29 +75,31 @@ async function isDuplicateLetsTrackAssignment({ businessGroupId, apiKey, tenantI
  * @param {string} params.ownerEmail
  * @returns {Promise<{ apiKey: string, tenantId: string } | null>}
  */
-async function provisionLetsTrackTenant({
+async function provisionLetsTrackTenantWithDetails({
   businessGroupId,
   businessGroup,
   ownerUser,
   businessName,
   domain,
   ownerName,
-  ownerEmail
+  ownerEmail,
+  allowSuperAdminExplicit = false
 }) {
   if (!businessName) {
     console.error('[LetsTrack Provisioning] Missing businessName');
-    return null;
+    return { ok: false, apiKey: null, tenantId: null, error: 'Missing businessName' };
   }
 
   const eligibility = shouldProvisionLetsTrackForBusiness({
     businessGroup: businessGroup || { id: businessGroupId, name: businessName, isAllotted: true },
     ownerUser,
-    ownerEmail
+    ownerEmail,
+    allowSuperAdminExplicit
   });
 
   if (!eligibility.allowed) {
     console.log(`[LetsTrack Isolation] Skipping provisioning for "${businessName}": ${eligibility.reason}`);
-    return null;
+    return { ok: false, apiKey: null, tenantId: null, error: eligibility.reason };
   }
 
   const resolvedEmail = eligibility.email;
@@ -111,6 +113,8 @@ async function provisionLetsTrackTenant({
     'http://localhost:5004',
     'https://livechat.vrhere.in'
   ].filter(Boolean);
+
+  let lastError = 'Could not reach LetsTrack provisioning API.';
 
   for (const baseUrl of urlsToTry) {
     try {
@@ -136,7 +140,8 @@ async function provisionLetsTrackTenant({
 
         if (!apiKey || !tenantId) {
           console.warn('[LetsTrack Provisioning] Incomplete response from', baseUrl);
-          return null;
+          lastError = 'LetsTrack returned an incomplete tenant response.';
+          return { ok: false, apiKey: null, tenantId: null, error: lastError };
         }
 
         // Strict cross-tenant guard: reject if another ManaCity business already holds this tenant/key
@@ -146,26 +151,39 @@ async function provisionLetsTrackTenant({
           tenantId
         });
         if (isDuplicate) {
-          return null;
+          return {
+            ok: false,
+            apiKey: null,
+            tenantId: null,
+            error: `Email "${resolvedEmail}" matched an existing LetsTrack tenant already bound to another ManaCity business. Enter a unique LetsTrack Admin Email for this business (or paste its unique Widget Key).`
+          };
         }
 
         console.log('[LetsTrack Provisioning] Provisioned isolated tenant via', baseUrl, 'Tenant ID:', tenantId);
-        return { apiKey, tenantId };
+        return { ok: true, apiKey, tenantId, email: resolvedEmail, error: null };
       }
 
       const errorText = await response.text();
+      lastError = `LetsTrack API (${response.status}): ${errorText.slice(0, 180)}`;
       console.warn('[LetsTrack Provisioning] Attempt at', baseUrl, 'failed:', response.status, errorText);
     } catch (err) {
+      lastError = err.message;
       console.warn('[LetsTrack Provisioning] Connection error trying', baseUrl, err.message);
     }
   }
 
   console.error('[LetsTrack Provisioning] All fallback endpoints failed for owner:', resolvedEmail);
-  return null;
+  return { ok: false, apiKey: null, tenantId: null, error: lastError };
+}
+
+async function provisionLetsTrackTenant(params) {
+  const res = await provisionLetsTrackTenantWithDetails(params);
+  return res.ok ? { apiKey: res.apiKey, tenantId: res.tenantId } : null;
 }
 
 module.exports = {
   provisionLetsTrackTenant,
+  provisionLetsTrackTenantWithDetails,
   shouldProvisionLetsTrackForBusiness,
   isDuplicateLetsTrackAssignment,
   isVrHereBusiness

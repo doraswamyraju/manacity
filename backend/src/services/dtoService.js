@@ -19,6 +19,12 @@ function toPublicBusinessDTO(businessGroup) {
   if (!businessGroup) return null;
   const isProPlan = isProBusiness(businessGroup);
 
+  const hasLetsTrackPackage = Boolean(
+    businessGroup.hasLetsTrackAddon === true ||
+    (Array.isArray(businessGroup.subscriptions) &&
+      businessGroup.subscriptions.some((s) => s.status === 'ACTIVE' && s.hasLetsTrack === true))
+  );
+
   return {
     id: businessGroup.id,
     name: businessGroup.name,
@@ -30,7 +36,7 @@ function toPublicBusinessDTO(businessGroup) {
     planFeatures: {
       clickToCall: isProPlan,
       whatsApp: isProPlan,
-      liveChat: isProPlan,
+      liveChat: Boolean(isProPlan && hasLetsTrackPackage && businessGroup.letsTrackApiKey),
       leadsManagement: isProPlan,
       gmbManagement: false,
       metaManagement: false
@@ -114,13 +120,22 @@ function toPublicWebsiteDTO(website, businessGroup) {
   const bg = businessGroup || website.businessGroup || null;
   const isAllotted = bg ? bg.isAllotted !== false : false;
   const isProPlan = isProBusiness(bg);
-  const isSuperAdminOwned = bg?.owner?.role === 'SUPER_ADMIN' && !/vr\s*here/i.test(String(bg?.name || ''));
-  const hasLetsTrackPackage = Boolean(
+  const explicitlyEnabledLetsTrack = Boolean(
     bg?.hasLetsTrackAddon === true ||
-    (Array.isArray(bg?.subscriptions) && bg.subscriptions.some((s) => s.status === 'ACTIVE' && s.hasLetsTrack === true)) ||
-    /vr\s*here/i.test(String(bg?.name || ''))
+    (Array.isArray(bg?.subscriptions) && bg.subscriptions.some((s) => s.status === 'ACTIVE' && s.hasLetsTrack === true))
   );
-  const allowWidget = Boolean(bg && isAllotted && isProPlan && hasLetsTrackPackage && !isSuperAdminOwned && bg.letsTrackApiKey);
+  const isSuperAdminOwned = bg?.owner?.role === 'SUPER_ADMIN' && !/vr\s*here/i.test(String(bg?.name || ''));
+  const hasLetsTrackPackage = Boolean(explicitlyEnabledLetsTrack || /vr\s*here/i.test(String(bg?.name || '')));
+  // Allow widget when explicitly activated on PRO_LETSTRACK (₹6,000 package) with a valid isolated key,
+  // while blocking legacy/accidental Super Admin profiles that do not have PRO_LETSTRACK activated.
+  const allowWidget = Boolean(
+    bg &&
+    isAllotted &&
+    isProPlan &&
+    hasLetsTrackPackage &&
+    (explicitlyEnabledLetsTrack || !isSuperAdminOwned) &&
+    bg.letsTrackApiKey
+  );
 
   return {
     id: website.id,

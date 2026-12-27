@@ -108,6 +108,102 @@ function BusinessesTab({ businesses, setBusinesses, searchQuery, setSearchQuery,
   const [approvalOwnerEmail, setApprovalOwnerEmail] = useState('');
   const [approvalBusy, setApprovalBusy] = useState(false);
 
+  // 2f. Direct Package Activation Modal State (₹3,000 Standard Pro / ₹6,000 Pro + LetsTrack / Free)
+  const [packageTarget, setPackageTarget] = useState(null);
+  const [packagePlanKey, setPackagePlanKey] = useState('PRO_STANDARD');
+  const [packageLetsTrackEmail, setPackageLetsTrackEmail] = useState('');
+  const [packageManualLetsTrackKey, setPackageManualLetsTrackKey] = useState('');
+  const [packageReprovisionLt, setPackageReprovisionLt] = useState(false);
+  const [packageNote, setPackageNote] = useState('');
+  const [packageBusy, setPackageBusy] = useState(false);
+  const [packageFeedback, setPackageFeedback] = useState({ type: '', text: '' });
+
+  const openPackageModal = (bus) => {
+    setPackageTarget(bus);
+    const currentPkg =
+      bus.effectivePackageKey === 'PRO_LETSTRACK' || bus.hasLetsTrackAddon
+        ? 'PRO_LETSTRACK'
+        : bus.effectivePackageKey === 'PRO_STANDARD' || bus.isProActive || bus.hasAdvancedBuilder
+          ? 'PRO_STANDARD'
+          : 'PRO_STANDARD';
+    setPackagePlanKey(currentPkg);
+    setPackageLetsTrackEmail(bus.email || (bus.owner?.role !== 'SUPER_ADMIN' ? bus.owner?.email : '') || '');
+    setPackageManualLetsTrackKey('');
+    setPackageReprovisionLt(false);
+    setPackageNote('');
+    setPackageFeedback({ type: '', text: '' });
+  };
+
+  const handleActivatePackage = async () => {
+    if (!packageTarget) return;
+    setPackageBusy(true);
+    setPackageFeedback({ type: '', text: '' });
+    try {
+      const res = await axios.patch(`/api/admin/businesses/${packageTarget.id}/package`, {
+        planKey: packagePlanKey,
+        letsTrackAdminEmail: packageLetsTrackEmail.trim() || undefined,
+        manualLetsTrackApiKey: packageManualLetsTrackKey.trim() || undefined,
+        reprovisionLetsTrack: packageReprovisionLt,
+        note: packageNote.trim() || undefined
+      });
+
+      const u = res.data?.business;
+      if (setBusinesses && u) {
+        setBusinesses((prev) =>
+          prev.map((b) =>
+            b.id === packageTarget.id
+              ? {
+                  ...b,
+                  status: u.status,
+                  approvalStatus: u.approvalStatus,
+                  isAllotted: u.isAllotted,
+                  claimStatus: u.claimStatus,
+                  selectedPlanKey: u.selectedPlanKey,
+                  effectivePackageKey: u.effectivePackageKey,
+                  activePlanTier: u.activePlanTier,
+                  isProActive: Boolean(u.isProActive),
+                  hasAdvancedBuilder: Boolean(u.hasAdvancedBuilder),
+                  hasLiveTracking: Boolean(u.hasLiveTracking),
+                  hasLetsTrackAddon: Boolean(u.hasLetsTrackAddon),
+                  hasLetsTrackKey: Boolean(u.hasLetsTrackKey),
+                  letsTrackTenantId: u.letsTrackTenantId || null,
+                  letsTrackActive: Boolean(u.letsTrackActive)
+                }
+              : b
+          )
+        );
+        setPackageTarget((prev) =>
+          prev
+            ? {
+                ...prev,
+                effectivePackageKey: u.effectivePackageKey,
+                hasLetsTrackAddon: Boolean(u.hasLetsTrackAddon),
+                hasLetsTrackKey: Boolean(u.hasLetsTrackKey),
+                letsTrackTenantId: u.letsTrackTenantId || null,
+                letsTrackActive: Boolean(u.letsTrackActive)
+              }
+            : null
+        );
+      }
+
+      if (res.data?.letsTrackWarning) {
+        setPackageFeedback({ type: 'warning', text: res.data.message || res.data.letsTrackWarning });
+      } else {
+        setPackageFeedback({ type: 'success', text: res.data?.message || 'Package updated successfully!' });
+        setTimeout(() => {
+          setPackageTarget(null);
+        }, 900);
+      }
+    } catch (err) {
+      setPackageFeedback({
+        type: 'error',
+        text: err.response?.data?.error || 'Failed to update business package.'
+      });
+    } finally {
+      setPackageBusy(false);
+    }
+  };
+
   const openPayLinkModal = (bus) => {
     setPayLinkTarget(bus);
     setPayLinkPlanKey(bus.selectedPlanKey === 'PRO_LETSTRACK' ? 'PRO_LETSTRACK' : 'PRO_STANDARD');
@@ -1840,7 +1936,7 @@ function BusinessesTab({ businesses, setBusinesses, searchQuery, setSearchQuery,
                   <th style={{ padding: '0.85rem 1rem' }}>Allotment / Client</th>
                   <th style={{ padding: '0.85rem 1rem' }}>Hero Popular</th>
                   <th style={{ padding: '0.85rem 1rem' }}>Live Tracking</th>
-                  <th style={{ padding: '0.85rem 1rem' }}>Builder Tier</th>
+                  <th style={{ padding: '0.85rem 1rem' }}>Package &amp; LetsTrack</th>
                   <th style={{ padding: '0.85rem 1rem' }}>Status</th>
                   <th style={{ padding: '0.85rem 1rem', textAlign: 'right' }}>Actions</th>
                 </tr>
@@ -1970,22 +2066,55 @@ function BusinessesTab({ businesses, setBusinesses, searchQuery, setSearchQuery,
                       </td>
 
                       <td style={{ padding: '0.85rem 1rem' }}>
-                        <button
-                          type="button"
-                          onClick={() => handleToggleBuilderAccess(bus)}
-                          style={{
-                            padding: '0.25rem 0.6rem',
-                            borderRadius: '10px',
-                            fontSize: '0.72rem',
-                            fontWeight: 800,
-                            border: 'none',
-                            cursor: 'pointer',
-                            backgroundColor: bus.hasAdvancedBuilder ? 'rgba(99, 102, 241, 0.18)' : 'rgba(148, 163, 184, 0.15)',
-                            color: bus.hasAdvancedBuilder ? '#818cf8' : textMuted
-                          }}
-                        >
-                          {bus.hasAdvancedBuilder ? '✨ PRO' : 'FREE'}
-                        </button>
+                        {(() => {
+                          const pkg =
+                            bus.effectivePackageKey ||
+                            (bus.hasLetsTrackAddon ? 'PRO_LETSTRACK' : (bus.isProActive || bus.hasAdvancedBuilder) ? 'PRO_STANDARD' : 'FREE');
+                          const isLt = pkg === 'PRO_LETSTRACK';
+                          const isStd = pkg === 'PRO_STANDARD';
+                          return (
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.28rem', alignItems: 'flex-start' }}>
+                              <button
+                                type="button"
+                                onClick={() => openPackageModal(bus)}
+                                title="Activate or change ₹3,000 / ₹6,000 package & LetsTrack"
+                                style={{
+                                  padding: '0.28rem 0.62rem',
+                                  borderRadius: '9px',
+                                  fontSize: '0.72rem',
+                                  fontWeight: 800,
+                                  border: isLt
+                                    ? '1px solid rgba(16, 185, 129, 0.5)'
+                                    : isStd
+                                      ? '1px solid rgba(99, 102, 241, 0.45)'
+                                      : '1px dashed rgba(245, 158, 11, 0.55)',
+                                  cursor: 'pointer',
+                                  backgroundColor: isLt
+                                    ? 'rgba(16, 185, 129, 0.16)'
+                                    : isStd
+                                      ? 'rgba(99, 102, 241, 0.16)'
+                                      : 'rgba(245, 158, 11, 0.12)',
+                                  color: isLt ? '#34d399' : isStd ? '#818cf8' : '#fbbf24',
+                                  whiteSpace: 'nowrap'
+                                }}
+                              >
+                                {isLt ? '✨ ₹6,000 + LetsTrack' : isStd ? '⚡ ₹3,000 Standard Pro' : '+ Activate Package'}
+                              </button>
+                              {isLt && (
+                                <span
+                                  style={{
+                                    fontSize: '0.67rem',
+                                    fontWeight: 800,
+                                    color: bus.letsTrackActive ? '#10b981' : '#f59e0b',
+                                    whiteSpace: 'nowrap'
+                                  }}
+                                >
+                                  {bus.letsTrackActive ? '● LetsTrack Live' : '⚠ LetsTrack Not Linked'}
+                                </span>
+                              )}
+                            </div>
+                          );
+                        })()}
                       </td>
 
                       <td style={{ padding: '0.85rem 1rem' }}>
@@ -2613,6 +2742,206 @@ function BusinessesTab({ businesses, setBusinesses, searchQuery, setSearchQuery,
                 </a>
               </div>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* Direct Package Activation Modal (₹3,000 Standard Pro / ₹6,000 Pro + LetsTrack / Free) */}
+      {packageTarget && (
+        <div style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(0,0,0,0.75)', backdropFilter: 'blur(5px)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 10000, padding: '1rem' }}>
+          <div style={{ backgroundColor: cardBg, border: cardBorder, borderRadius: '18px', width: '100%', maxWidth: '560px', maxHeight: '92vh', overflowY: 'auto', padding: '1.5rem', color: textMain, display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <div>
+                <h3 style={{ margin: 0, fontSize: '1.12rem', fontWeight: 900, display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+                  <Zap size={18} color="#10b981" /> Activate Business Package
+                </h3>
+                <div style={{ fontSize: '0.78rem', color: textMuted, marginTop: '0.18rem' }}>
+                  {packageTarget.name}
+                </div>
+              </div>
+              <button type="button" onClick={() => setPackageTarget(null)} style={{ background: 'none', border: 'none', color: textMuted, cursor: 'pointer' }}>
+                <X size={20} />
+              </button>
+            </div>
+
+            {packageFeedback.text && (
+              <div
+                style={{
+                  padding: '0.75rem 0.9rem',
+                  borderRadius: '10px',
+                  fontSize: '0.8rem',
+                  fontWeight: 700,
+                  lineHeight: 1.45,
+                  backgroundColor:
+                    packageFeedback.type === 'success'
+                      ? 'rgba(16, 185, 129, 0.14)'
+                      : packageFeedback.type === 'warning'
+                        ? 'rgba(245, 158, 11, 0.16)'
+                        : 'rgba(239, 68, 68, 0.15)',
+                  border:
+                    packageFeedback.type === 'success'
+                      ? '1px solid #10b981'
+                      : packageFeedback.type === 'warning'
+                        ? '1px solid #f59e0b'
+                        : '1px solid #ef4444',
+                  color:
+                    packageFeedback.type === 'success'
+                      ? '#34d399'
+                      : packageFeedback.type === 'warning'
+                        ? '#fbbf24'
+                        : '#fca5a5'
+                }}
+              >
+                {packageFeedback.text}
+              </div>
+            )}
+
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem' }}>
+              <label style={fieldLabelStyle}>Choose Package to Activate</label>
+
+              {[
+                {
+                  key: 'PRO_STANDARD',
+                  title: 'Package 1: ManaCity Standard Pro — ₹3,000 + ₹499/mo',
+                  desc: 'All Pro features (Click-to-Call, WhatsApp, CRM, Website Builder, Reviews, Live Tracking). LetsTrack is OFF.',
+                  accent: '#6366f1'
+                },
+                {
+                  key: 'PRO_LETSTRACK',
+                  title: 'Package 2: ManaCity Pro + LetsTrack — ₹6,000 + ₹499/mo',
+                  desc: 'Full Standard Pro PLUS isolated LetsTrack live chat & visitor tracking widget activated on /site/<slug>.',
+                  accent: '#10b981'
+                },
+                {
+                  key: 'FREE',
+                  title: 'Deactivate / Switch to Basic Free Tier',
+                  desc: 'Disables Pro features and turns off LetsTrack widget.',
+                  accent: '#64748b'
+                }
+              ].map((opt) => {
+                const selected = packagePlanKey === opt.key;
+                return (
+                  <button
+                    key={opt.key}
+                    type="button"
+                    onClick={() => setPackagePlanKey(opt.key)}
+                    style={{
+                      textAlign: 'left',
+                      padding: '0.85rem 1rem',
+                      borderRadius: '12px',
+                      border: selected ? `2px solid ${opt.accent}` : inputBorder,
+                      backgroundColor: selected ? `${opt.accent}1a` : inputBg,
+                      color: textMain,
+                      cursor: 'pointer'
+                    }}
+                  >
+                    <div style={{ fontWeight: 900, fontSize: '0.86rem', color: selected ? opt.accent : textMain }}>
+                      {selected ? '● ' : '○ '}{opt.title}
+                    </div>
+                    <div style={{ fontSize: '0.75rem', color: textMuted, marginTop: '0.2rem', lineHeight: 1.4 }}>
+                      {opt.desc}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+
+            {packagePlanKey === 'PRO_LETSTRACK' && (
+              <div style={{ padding: '0.95rem', borderRadius: '12px', backgroundColor: inputBg, border: '1px solid rgba(16, 185, 129, 0.35)', display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                  <span style={{ fontSize: '0.76rem', fontWeight: 900, color: '#34d399', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                    LetsTrack Tenant Connection
+                  </span>
+                  <span style={{ fontSize: '0.72rem', fontWeight: 800, color: packageTarget.letsTrackActive ? '#34d399' : '#fbbf24' }}>
+                    {packageTarget.letsTrackActive
+                      ? `● Live (Tenant: ${packageTarget.letsTrackTenantId || 'Linked'})`
+                      : packageTarget.hasLetsTrackKey
+                        ? 'Key saved — activate package to enable'
+                        : 'Not provisioned yet'}
+                  </span>
+                </div>
+
+                <div>
+                  <label style={fieldLabelStyle}>Dedicated LetsTrack Admin Email (Auto-Provisions Isolated Tenant)</label>
+                  <input
+                    type="email"
+                    placeholder="e.g. info@rajugariventures.in (unique per business)"
+                    value={packageLetsTrackEmail}
+                    onChange={(e) => setPackageLetsTrackEmail(e.target.value)}
+                    style={fieldInputStyle}
+                  />
+                  <div style={{ fontSize: '0.71rem', color: textMuted, marginTop: '0.25rem' }}>
+                    Use a unique email for this business (different from your VR Here LetsTrack login) so push notifications stay isolated.
+                  </div>
+                </div>
+
+                <div>
+                  <label style={fieldLabelStyle}>OR Paste Existing LetsTrack Widget API Key (Optional)</label>
+                  <input
+                    type="text"
+                    placeholder="Paste widget API key from LetsTrack dashboard (leave blank to auto-provision)"
+                    value={packageManualLetsTrackKey}
+                    onChange={(e) => setPackageManualLetsTrackKey(e.target.value)}
+                    style={fieldInputStyle}
+                  />
+                </div>
+
+                {packageTarget.hasLetsTrackKey && (
+                  <label style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', fontSize: '0.78rem', fontWeight: 700, cursor: 'pointer' }}>
+                    <input
+                      type="checkbox"
+                      checked={packageReprovisionLt}
+                      onChange={(e) => setPackageReprovisionLt(e.target.checked)}
+                    />
+                    Re-provision fresh LetsTrack tenant with the email above
+                  </label>
+                )}
+              </div>
+            )}
+
+            <div>
+              <label style={fieldLabelStyle}>Activation Note (Optional)</label>
+              <input
+                type="text"
+                placeholder="e.g. Offline UPI received / Agency own listing / Complimentary"
+                value={packageNote}
+                onChange={(e) => setPackageNote(e.target.value)}
+                style={fieldInputStyle}
+              />
+            </div>
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.6rem', paddingTop: '0.5rem', borderTop: cardBorder }}>
+              <button
+                type="button"
+                onClick={() => setPackageTarget(null)}
+                style={{ padding: '0.6rem 1rem', borderRadius: '9px', border: inputBorder, backgroundColor: 'transparent', color: textMain, fontWeight: 700, fontSize: '0.82rem', cursor: 'pointer' }}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={packageBusy}
+                onClick={handleActivatePackage}
+                style={{
+                  padding: '0.62rem 1.25rem',
+                  borderRadius: '9px',
+                  border: 'none',
+                  backgroundColor: packagePlanKey === 'PRO_LETSTRACK' ? '#10b981' : packagePlanKey === 'PRO_STANDARD' ? '#6366f1' : '#64748b',
+                  color: '#ffffff',
+                  fontWeight: 900,
+                  fontSize: '0.84rem',
+                  cursor: packageBusy ? 'not-allowed' : 'pointer'
+                }}
+              >
+                {packageBusy
+                  ? 'Activating...'
+                  : packagePlanKey === 'PRO_LETSTRACK'
+                    ? 'Activate ₹6,000 + LetsTrack'
+                    : packagePlanKey === 'PRO_STANDARD'
+                      ? 'Activate ₹3,000 Standard Pro'
+                      : 'Switch to Free Tier'}
+              </button>
+            </div>
           </div>
         </div>
       )}
