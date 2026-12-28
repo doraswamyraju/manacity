@@ -3,8 +3,10 @@ import GoogleSignIn
 
 enum AppScreen {
     case publicHome
-    case login
-    case register
+    case customerLogin
+    case businessLogin
+    case registerBusiness
+    case onboarding
     case adminDashboard
     case customerDashboard
     case superAdminConsole
@@ -13,65 +15,97 @@ enum AppScreen {
 struct ContentView: View {
     @State private var currentScreen: AppScreen = .publicHome
     @State private var selectedBusinessForWebsite: Business? = nil
+    @State private var isCheckingBusinessRoute: Bool = false
 
     var body: some View {
-        Group {
-            switch currentScreen {
-            case .publicHome, .customerDashboard:
-                CustomerMainTabView(
-                    onSelectBusiness: { biz in
-                        selectedBusinessForWebsite = biz
-                    },
-                    onNavigateToLogin: { currentScreen = .login },
-                    onNavigateToRegister: { currentScreen = .register },
-                    onLogout: {
-                        clearSession()
-                        currentScreen = .publicHome
-                    }
-                )
-
-            case .login:
-                LoginView(
-                    onLoginSuccess: { role in
-                        switch role.uppercased() {
-                        case "SUPER_ADMIN": currentScreen = .superAdminConsole
-                        case "CUSTOMER": currentScreen = .customerDashboard
-                        default: currentScreen = .adminDashboard
+        ZStack {
+            Group {
+                switch currentScreen {
+                case .publicHome, .customerDashboard:
+                    CustomerMainTabView(
+                        onSelectBusiness: { biz in
+                            selectedBusinessForWebsite = biz
+                        },
+                        onNavigateToLogin: { currentScreen = .customerLogin },
+                        onNavigateToRegister: { currentScreen = .registerBusiness },
+                        onLogout: {
+                            clearSession()
+                            currentScreen = .publicHome
                         }
-                    },
-                    onNavigateToRegister: { currentScreen = .register },
-                    onNavigateToHome: { currentScreen = .publicHome }
-                )
+                    )
 
-            case .register:
-                RegisterView(
-                    onRegisterSuccess: { role in
-                        switch role.uppercased() {
-                        case "SUPER_ADMIN": currentScreen = .superAdminConsole
-                        case "CUSTOMER": currentScreen = .customerDashboard
-                        default: currentScreen = .adminDashboard
+                case .customerLogin:
+                    LoginView(
+                        portalMode: .customer,
+                        onLoginSuccess: { role in
+                            routeAuthenticatedUser(role: role)
+                        },
+                        onSwitchPortal: { mode in
+                            currentScreen = mode == .business ? .businessLogin : .customerLogin
+                        },
+                        onNavigateToRegister: { currentScreen = .registerBusiness },
+                        onNavigateToHome: { currentScreen = .publicHome }
+                    )
+
+                case .businessLogin:
+                    LoginView(
+                        portalMode: .business,
+                        onLoginSuccess: { role in
+                            routeAuthenticatedUser(role: role)
+                        },
+                        onSwitchPortal: { mode in
+                            currentScreen = mode == .business ? .businessLogin : .customerLogin
+                        },
+                        onNavigateToRegister: { currentScreen = .registerBusiness },
+                        onNavigateToHome: { currentScreen = .publicHome }
+                    )
+
+                case .registerBusiness:
+                    RegisterView(
+                        onRegisterSuccess: { role in
+                            routeAuthenticatedUser(role: role)
+                        },
+                        onNavigateToBusinessLogin: { currentScreen = .businessLogin },
+                        onNavigateToHome: { currentScreen = .publicHome }
+                    )
+
+                case .onboarding:
+                    OnboardingWizardView(
+                        onComplete: {
+                            currentScreen = .adminDashboard
+                        },
+                        onCancel: {
+                            currentScreen = .adminDashboard
                         }
-                    },
-                    onNavigateToLogin: { currentScreen = .login },
-                    onNavigateToHome: { currentScreen = .publicHome }
-                )
+                    )
 
-            case .adminDashboard:
-                AdminDashboardView(
-                    onLogout: {
-                        clearSession()
-                        currentScreen = .publicHome
-                    },
-                    onNavigateToWizard: {}
-                )
+                case .adminDashboard:
+                    AdminDashboardView(
+                        onLogout: {
+                            clearSession()
+                            currentScreen = .publicHome
+                        },
+                        onNavigateToWizard: {
+                            currentScreen = .onboarding
+                        }
+                    )
 
-            case .superAdminConsole:
-                SuperAdminConsoleView(
-                    onLogout: {
-                        clearSession()
-                        currentScreen = .publicHome
-                    }
-                )
+                case .superAdminConsole:
+                    SuperAdminConsoleView(
+                        onLogout: {
+                            clearSession()
+                            currentScreen = .publicHome
+                        }
+                    )
+                }
+            }
+
+            if isCheckingBusinessRoute {
+                Color.black.opacity(0.35).ignoresSafeArea()
+                ProgressView("Loading business workspace...")
+                    .padding(20)
+                    .background(Color.manaSurfaceDark)
+                    .cornerRadius(14)
             }
         }
         .sheet(item: $selectedBusinessForWebsite) { biz in
@@ -85,22 +119,70 @@ struct ContentView: View {
         }
     }
 
-    private func checkExistingSession() {
-        // 1. Check local saved userToken
-        if let token = UserDefaults.standard.string(forKey: "userToken"), !token.isEmpty {
-            let role = UserDefaults.standard.string(forKey: "userRole") ?? "BUSINESS_OWNER"
-            switch role.uppercased() {
-            case "SUPER_ADMIN":
-                currentScreen = .superAdminConsole
-            case "CUSTOMER":
-                currentScreen = .customerDashboard
-            default:
-                currentScreen = .adminDashboard
-            }
+    private func routeAuthenticatedUser(role: String) {
+        switch role.uppercased() {
+        case "SUPER_ADMIN":
+            currentScreen = .superAdminConsole
+        case "CUSTOMER":
+            currentScreen = .customerDashboard
+        default:
+            checkBusinessOnboardingStateAndRoute()
+        }
+    }
+
+    private func checkBusinessOnboardingStateAndRoute() {
+        guard let token = UserDefaults.standard.string(forKey: "userToken"), !token.isEmpty,
+              let url = URL(string: "https://manacity.in/api/business/onboarding-state") else {
+            currentScreen = .adminDashboard
             return
         }
 
-        // 2. Check if a saved Google session exists in Keychain
+        isCheckingBusinessRoute = true
+        var req = URLRequest(url: url)
+        req.httpMethod = "GET"
+        req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+
+        URLSession.shared.dataTask(with: req) { data, _, _ in
+            DispatchQueue.main.async {
+                self.isCheckingBusinessRoute = false
+                guard let data = data,
+                      let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                      let bg = json["businessGroup"] as? [String: Any] else {
+                    self.currentScreen = .onboarding
+                    return
+                }
+
+                if let bgName = bg["name"] as? String, !bgName.isEmpty {
+                    UserDefaults.standard.set(bgName, forKey: "userBusinessName")
+                }
+                let isSetupComplete = bg["isSetupComplete"] as? Bool ?? false
+                let status = bg["status"] as? String ?? "LIVE"
+                let paymentMode = bg["paymentMode"] as? String ?? "BYPASSED"
+
+                UserDefaults.standard.set(status, forKey: "businessStatus")
+                UserDefaults.standard.set(paymentMode, forKey: "businessPaymentMode")
+
+                if !isSetupComplete {
+                    self.currentScreen = .onboarding
+                } else {
+                    self.currentScreen = .adminDashboard
+                }
+            }
+        }.resume()
+    }
+
+    private func checkExistingSession() {
+        if let token = UserDefaults.standard.string(forKey: "userToken"), !token.isEmpty {
+            let role = UserDefaults.standard.string(forKey: "userRole") ?? "CUSTOMER"
+            routeAuthenticatedUser(role: role)
+            return
+        }
+
+        // Only restore Google Keychain session if user did NOT explicitly sign out
+        if UserDefaults.standard.bool(forKey: "didExplicitLogout") {
+            return
+        }
+
         GoogleSignInManager.shared.restorePreviousSignIn { result in
             if case .success(let idToken) = result {
                 performBackendAuth(idToken: idToken)
@@ -116,7 +198,7 @@ struct ContentView: View {
         let body = ["idToken": idToken]
         req.httpBody = try? JSONSerialization.data(withJSONObject: body)
 
-        URLSession.shared.dataTask(with: req) { data, response, error in
+        URLSession.shared.dataTask(with: req) { data, _, _ in
             DispatchQueue.main.async {
                 guard let data = data,
                       let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -131,22 +213,20 @@ struct ContentView: View {
                 UserDefaults.standard.set(role, forKey: "userRole")
                 UserDefaults.standard.set(userObj["businessName"] as? String ?? "\(userObj["name"] as? String ?? "User")'s Business", forKey: "userBusinessName")
 
-                switch role.uppercased() {
-                case "SUPER_ADMIN": currentScreen = .superAdminConsole
-                case "CUSTOMER": currentScreen = .customerDashboard
-                default: currentScreen = .adminDashboard
-                }
+                self.routeAuthenticatedUser(role: role)
             }
         }.resume()
     }
 
     private func clearSession() {
-        // Clear local ManaCity session without purging Google Keychain credentials
         UserDefaults.standard.removeObject(forKey: "userToken")
         UserDefaults.standard.removeObject(forKey: "userRole")
         UserDefaults.standard.removeObject(forKey: "userEmail")
         UserDefaults.standard.removeObject(forKey: "userName")
         UserDefaults.standard.removeObject(forKey: "userBusinessName")
+        UserDefaults.standard.removeObject(forKey: "businessStatus")
+        UserDefaults.standard.removeObject(forKey: "businessPaymentMode")
+        UserDefaults.standard.set(true, forKey: "didExplicitLogout")
     }
 }
 

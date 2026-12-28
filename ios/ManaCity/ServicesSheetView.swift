@@ -178,17 +178,19 @@ struct ServicesSheetView: View {
                             id: l.id ?? UUID().uuidString,
                             name: l.businessName,
                             slug: l.slug ?? "",
-                            category: l.category,
-                            city: l.city,
-                            address: l.address,
-                            phone: l.phone,
+                            category: l.category ?? "General Business",
+                            city: l.city ?? "tirupati",
+                            address: l.address ?? "",
+                            phone: l.phone ?? "",
                             rating: l.rating ?? 4.8,
                             reviewCount: l.reviewCount ?? 12,
-                            isVerified: true,
-                            isClaimed: true,
-                            description: l.category,
+                            isVerified: l.verified ?? true,
+                            isClaimed: l.isAllotted ?? true,
+                            isProPlan: l.isProPlan ?? false,
+                            hasLiveTracking: l.hasLiveTracking ?? false,
+                            description: l.category ?? "Local Business",
                             logoUrl: l.logoUrl,
-                            coverImage: l.coverImage
+                            coverImage: l.coverImage ?? l.coverImageUrl
                         )
                     }
                 }

@@ -1,5 +1,10 @@
 import SwiftUI
 
+enum AuthPortalMode {
+    case customer
+    case business
+}
+
 struct User: Codable, Identifiable {
     var id: String = ""
     var name: String = ""
@@ -21,6 +26,8 @@ struct Business: Codable, Identifiable {
     var reviewCount: Int
     var isVerified: Bool = true
     var isClaimed: Bool = true
+    var isProPlan: Bool = false
+    var hasLiveTracking: Bool = false
     var description: String
     var logoUrl: String? = nil
     var coverImage: String? = nil
@@ -64,15 +71,21 @@ struct DirectoryApiResponse: Codable {
 struct DirectoryListingApiItem: Codable {
     let id: String?
     let businessName: String
-    let category: String
-    let city: String
+    let category: String?
+    let city: String?
     let slug: String?
     let rating: Double?
     let reviewCount: Int?
-    let phone: String
-    let address: String
+    let phone: String?
+    let whatsApp: String?
+    let address: String?
     let logoUrl: String?
     let coverImage: String?
+    let coverImageUrl: String?
     let verified: Bool?
+    let isAllotted: Bool?
+    let isProPlan: Bool?
+    let hasLiveTracking: Bool?
+    let planTier: String?
     let services: [String]?
 }
