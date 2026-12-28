@@ -96,27 +96,43 @@ struct BusinessCardView: View {
 
                     Spacer()
 
-                    // Verified / Unverified Badge
-                    if business.isVerified {
-                        HStack(spacing: 3) {
-                            Image(systemName: "checkmark.shield.fill")
-                                .font(.system(size: 10))
-                            Text("Verified")
-                                .font(.system(size: 10, weight: .bold))
+                    // Verified / Unclaimed + Live Tracking Badges
+                    HStack(spacing: 5) {
+                        if business.hasLiveTracking {
+                            HStack(spacing: 3) {
+                                Image(systemName: "location.fill")
+                                    .font(.system(size: 8))
+                                Text("Live")
+                                    .font(.system(size: 9, weight: .bold))
+                            }
+                            .foregroundColor(.manaEmerald)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 3)
+                            .background(Color.manaEmerald.opacity(0.14))
+                            .cornerRadius(10)
                         }
-                        .foregroundColor(.green)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 3)
-                        .background(Color.green.opacity(0.12))
-                        .cornerRadius(10)
-                    } else {
-                        Text("Unverified")
-                            .font(.system(size: 10, weight: .bold))
-                            .foregroundColor(.orange)
+
+                        if !business.isClaimed {
+                            Text("Unclaimed")
+                                .font(.system(size: 10, weight: .bold))
+                                .foregroundColor(.orange)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 3)
+                                .background(Color.orange.opacity(0.12))
+                                .cornerRadius(10)
+                        } else if business.isVerified {
+                            HStack(spacing: 3) {
+                                Image(systemName: "checkmark.shield.fill")
+                                    .font(.system(size: 10))
+                                Text("Verified")
+                                    .font(.system(size: 10, weight: .bold))
+                            }
+                            .foregroundColor(.green)
                             .padding(.horizontal, 8)
                             .padding(.vertical, 3)
-                            .background(Color.orange.opacity(0.12))
+                            .background(Color.green.opacity(0.12))
                             .cornerRadius(10)
+                        }
                     }
                 }
                 .frame(height: 30)
@@ -133,50 +149,72 @@ struct BusinessCardView: View {
                     .foregroundColor(.manaTextSecondary)
                     .lineLimit(2)
 
-                // Call, WhatsApp & Get Quote Action Buttons
-                HStack(spacing: 6) {
-                    Button(action: {
-                        if let phoneUrl = URL(string: "tel://\(business.phone.replacingOccurrences(of: " ", with: ""))") {
-                            UIApplication.shared.open(phoneUrl)
+                // Call & WhatsApp strictly for Pro/Allotted businesses with phone
+                if business.isProPlan && !business.phone.isEmpty {
+                    HStack(spacing: 6) {
+                        Button(action: {
+                            if let phoneUrl = URL(string: "tel://\(business.phone.replacingOccurrences(of: " ", with: ""))") {
+                                UIApplication.shared.open(phoneUrl)
+                            }
+                        }) {
+                            HStack(spacing: 4) {
+                                Image(systemName: "phone.fill")
+                                    .font(.system(size: 10))
+                                Text("Call")
+                                    .font(.system(size: 11, weight: .bold))
+                            }
+                            .foregroundColor(.white)
+                            .padding(.vertical, 6)
+                            .frame(maxWidth: .infinity)
+                            .background(Color.green)
+                            .cornerRadius(8)
                         }
-                    }) {
-                        HStack(spacing: 4) {
-                            Image(systemName: "phone.fill")
-                                .font(.system(size: 10))
-                            Text("Call")
-                                .font(.system(size: 11, weight: .bold))
-                        }
-                        .foregroundColor(.white)
-                        .padding(.vertical, 6)
-                        .frame(maxWidth: .infinity)
-                        .background(Color.green)
-                        .cornerRadius(8)
-                    }
 
+                        Button(action: {
+                            if let waUrl = URL(string: "https://wa.me/\(business.phone.replacingOccurrences(of: " ", with: "").replacingOccurrences(of: "+", with: ""))") {
+                                UIApplication.shared.open(waUrl)
+                            }
+                        }) {
+                            HStack(spacing: 4) {
+                                Image(systemName: "message.fill")
+                                    .font(.system(size: 10))
+                                Text("WhatsApp")
+                                    .font(.system(size: 11, weight: .bold))
+                            }
+                            .foregroundColor(.white)
+                            .padding(.vertical, 6)
+                            .frame(maxWidth: .infinity)
+                            .background(Color(red: 0.15, green: 0.83, blue: 0.40))
+                            .cornerRadius(8)
+                        }
+                    }
+                } else if !business.isClaimed {
                     Button(action: {
-                        if let waUrl = URL(string: "https://wa.me/\(business.phone.replacingOccurrences(of: " ", with: "").replacingOccurrences(of: "+", with: ""))") {
-                            UIApplication.shared.open(waUrl)
+                        let slugOrId = !business.slug.isEmpty ? business.slug : business.id
+                        if let url = URL(string: "https://manacity.in/claim/\(slugOrId)") {
+                            UIApplication.shared.open(url)
                         }
                     }) {
                         HStack(spacing: 4) {
-                            Image(systemName: "message.fill")
+                            Image(systemName: "checkmark.shield.fill")
                                 .font(.system(size: 10))
-                            Text("WhatsApp")
+                            Text("Claim Profile")
                                 .font(.system(size: 11, weight: .bold))
                         }
-                        .foregroundColor(.white)
+                        .foregroundColor(.orange)
                         .padding(.vertical, 6)
                         .frame(maxWidth: .infinity)
-                        .background(Color(red: 0.15, green: 0.83, blue: 0.40))
+                        .background(Color.orange.opacity(0.14))
                         .cornerRadius(8)
+                        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.orange.opacity(0.45), lineWidth: 1))
                     }
                 }
 
                 Button(action: { onSelect(business) }) {
                     HStack(spacing: 4) {
-                        Image(systemName: "bolt.fill")
+                        Image(systemName: "globe")
                             .font(.system(size: 11))
-                        Text("Get Best Quote")
+                        Text("View Business Profile")
                             .font(.system(size: 11, weight: .bold))
                     }
                     .foregroundColor(.manaViolet)

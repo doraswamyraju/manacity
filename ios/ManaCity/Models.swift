@@ -14,6 +14,19 @@ struct User: Codable, Identifiable {
     var isVerified: Bool = false
 }
 
+struct PublicCategoryItem: Identifiable, Hashable {
+    let id: String
+    let name: String
+    let shortName: String
+    let slug: String
+    let subtitle: String
+    let badgeText: String
+    let thumbnailUrl: String?
+    let displaySection: String
+    let arrivalSlaText: String
+    let inspectionFeeInr: Double?
+}
+
 struct Business: Codable, Identifiable {
     var id: String = UUID().uuidString
     var name: String
@@ -27,6 +40,7 @@ struct Business: Codable, Identifiable {
     var isVerified: Bool = true
     var isClaimed: Bool = true
     var isProPlan: Bool = false
+    var isPopular: Bool = false
     var hasLiveTracking: Bool = false
     var description: String
     var logoUrl: String? = nil
@@ -85,6 +99,7 @@ struct DirectoryListingApiItem: Codable {
     let verified: Bool?
     let isAllotted: Bool?
     let isProPlan: Bool?
+    let isPopular: Bool?
     let hasLiveTracking: Bool?
     let planTier: String?
     let services: [String]?

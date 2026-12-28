@@ -43,17 +43,19 @@ struct PublicBusinessWebsiteView: View {
 
                 Spacer()
 
-                Button(action: {
-                    if let phoneUrl = URL(string: "tel://\(business.phone.replacingOccurrences(of: " ", with: ""))") {
-                        UIApplication.shared.open(phoneUrl)
+                if business.isProPlan && !business.phone.isEmpty {
+                    Button(action: {
+                        if let phoneUrl = URL(string: "tel://\(business.phone.replacingOccurrences(of: " ", with: ""))") {
+                            UIApplication.shared.open(phoneUrl)
+                        }
+                    }) {
+                        Image(systemName: "phone.fill")
+                            .font(.system(size: 14))
+                            .foregroundColor(.white)
+                            .padding(8)
+                            .background(Color.green)
+                            .clipShape(Circle())
                     }
-                }) {
-                    Image(systemName: "phone.fill")
-                        .font(.system(size: 14))
-                        .foregroundColor(.white)
-                        .padding(8)
-                        .background(Color.green)
-                        .clipShape(Circle())
                 }
             }
             .padding(.horizontal, 16)
@@ -132,40 +134,63 @@ struct PublicBusinessWebsiteView: View {
                         .padding(16)
                     }
 
-                    // Quick Action Contact Bar
-                    HStack(spacing: 10) {
-                        Button(action: {
-                            if let phoneUrl = URL(string: "tel://\(business.phone.replacingOccurrences(of: " ", with: ""))") {
-                                UIApplication.shared.open(phoneUrl)
+                    // Quick Action Contact Bar (Pro Plan gated) + Live Web Storefront Link
+                    VStack(spacing: 10) {
+                        if business.isProPlan && !business.phone.isEmpty {
+                            HStack(spacing: 10) {
+                                Button(action: {
+                                    if let phoneUrl = URL(string: "tel://\(business.phone.replacingOccurrences(of: " ", with: ""))") {
+                                        UIApplication.shared.open(phoneUrl)
+                                    }
+                                }) {
+                                    HStack {
+                                        Image(systemName: "phone.fill")
+                                        Text("Call Now")
+                                    }
+                                    .font(.system(size: 13, weight: .bold))
+                                    .foregroundColor(.white)
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 10)
+                                    .background(Color.green)
+                                    .cornerRadius(10)
+                                }
+
+                                Button(action: {
+                                    if let waUrl = URL(string: "https://wa.me/\(business.phone.replacingOccurrences(of: " ", with: "").replacingOccurrences(of: "+", with: ""))") {
+                                        UIApplication.shared.open(waUrl)
+                                    }
+                                }) {
+                                    HStack {
+                                        Image(systemName: "message.fill")
+                                        Text("WhatsApp")
+                                    }
+                                    .font(.system(size: 13, weight: .bold))
+                                    .foregroundColor(.white)
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 10)
+                                    .background(Color(red: 0.15, green: 0.83, blue: 0.40))
+                                    .cornerRadius(10)
+                                }
                             }
-                        }) {
-                            HStack {
-                                Image(systemName: "phone.fill")
-                                Text("Call Now")
-                            }
-                            .font(.system(size: 13, weight: .bold))
-                            .foregroundColor(.white)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 10)
-                            .background(Color.green)
-                            .cornerRadius(10)
                         }
 
                         Button(action: {
-                            if let waUrl = URL(string: "https://wa.me/\(business.phone.replacingOccurrences(of: " ", with: "").replacingOccurrences(of: "+", with: ""))") {
-                                UIApplication.shared.open(waUrl)
+                            let targetSlug = !business.slug.isEmpty ? business.slug : business.id
+                            if let url = URL(string: "https://manacity.in/site/\(targetSlug)") {
+                                UIApplication.shared.open(url)
                             }
                         }) {
                             HStack {
-                                Image(systemName: "message.fill")
-                                Text("WhatsApp")
+                                Image(systemName: "globe")
+                                Text("Open Full ManaCity Storefront ↗")
                             }
                             .font(.system(size: 13, weight: .bold))
-                            .foregroundColor(.white)
+                            .foregroundColor(.manaViolet)
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 10)
-                            .background(Color(red: 0.15, green: 0.83, blue: 0.40))
+                            .background(Color.manaViolet.opacity(0.12))
                             .cornerRadius(10)
+                            .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.manaViolet.opacity(0.35), lineWidth: 1))
                         }
                     }
                     .padding(.horizontal, 16)
@@ -195,14 +220,19 @@ struct PublicBusinessWebsiteView: View {
                     .cornerRadius(14)
                     .padding(.horizontal, 16)
 
-                    // Services & Products
+                    // Services & Products (Live from business listing instead of hardcoded SEO items)
                     VStack(alignment: .leading, spacing: 10) {
                         Text("Products & Services Offered")
                             .font(.system(size: 15, weight: .bold))
                             .foregroundColor(.manaTextPrimary)
 
+                        let serviceChips = business.description
+                            .split(separator: ",")
+                            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                            .filter { !$0.isEmpty }
+
                         LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
-                            ForEach(["SEO Optimization", "Google Ads", "GBP Management", "Meta Ads", "Website Design"], id: \.self) { svc in
+                            ForEach(serviceChips.isEmpty ? [business.category, "Direct Service Delivery", "Verified Local Business"] : serviceChips, id: \.self) { svc in
                                 HStack {
                                     Image(systemName: "checkmark.circle.fill")
                                         .foregroundColor(.manaViolet)
@@ -210,6 +240,7 @@ struct PublicBusinessWebsiteView: View {
                                     Text(svc)
                                         .font(.system(size: 12, weight: .semibold))
                                         .foregroundColor(.manaTextPrimary)
+                                        .lineLimit(2)
                                     Spacer()
                                 }
                                 .padding(10)
