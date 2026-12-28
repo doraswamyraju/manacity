@@ -28,6 +28,7 @@ struct ContentView: View {
                                 selectedBusinessForWebsite = biz
                             },
                             onNavigateToLogin: { currentScreen = .customerLogin },
+                            onNavigateToBusinessLogin: { currentScreen = .businessLogin },
                             onNavigateToRegister: { currentScreen = .registerBusiness },
                             onLogout: {
                                 clearSession()
@@ -139,7 +140,9 @@ struct ContentView: View {
         }
         .sheet(item: $selectedBusinessForWebsite) { biz in
             PublicBusinessWebsiteView(business: biz, onClose: { selectedBusinessForWebsite = nil })
+                .preferredColorScheme(.light)
         }
+        .preferredColorScheme(.light)
         .onAppear {
             checkExistingSession()
         }
@@ -275,6 +278,7 @@ struct ManaCityApp: App {
     var body: some Scene {
         WindowGroup {
             ContentView()
+                .preferredColorScheme(.light)
         }
     }
 }

@@ -65,32 +65,42 @@ struct PublicBusinessWebsiteView: View {
             // MARK: - Website Body Scroll
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
-                    // Cover Photo & Overlapping Badge
+                    // Cover Photo & Overlapping Badge (strictly width-constrained so ScrollView never overflows)
                     ZStack(alignment: .bottomLeading) {
-                        if let url = fullImageUrl(business.coverImage) {
-                            AsyncImage(url: url) { img in
-                                ZStack {
-                                    img.resizable()
-                                        .aspectRatio(contentMode: .fill)
-                                        .blur(radius: 16)
-                                        .opacity(0.38)
-                                    img.resizable()
-                                        .aspectRatio(contentMode: .fit)
-                                        .frame(maxWidth: .infinity, maxHeight: 190)
+                        Group {
+                            if let url = fullImageUrl(business.coverImage) {
+                                AsyncImage(url: url) { phase in
+                                    switch phase {
+                                    case .success(let img):
+                                        Color.white
+                                            .overlay(
+                                                img.resizable()
+                                                    .scaledToFill()
+                                                    .blur(radius: 14)
+                                                    .opacity(0.32)
+                                            )
+                                            .overlay(
+                                                img.resizable()
+                                                    .scaledToFit()
+                                                    .padding(.vertical, 6)
+                                            )
+                                            .clipped()
+                                    default:
+                                        LinearGradient(colors: [.manaViolet, .blue], startPoint: .topLeading, endPoint: .bottomTrailing)
+                                    }
                                 }
-                            } placeholder: {
+                            } else {
                                 LinearGradient(colors: [.manaViolet, .blue], startPoint: .topLeading, endPoint: .bottomTrailing)
                             }
-                            .frame(height: 190)
-                            .background(Color.white.opacity(0.95))
-                            .clipped()
-                        } else {
-                            LinearGradient(colors: [.manaViolet, .blue], startPoint: .topLeading, endPoint: .bottomTrailing)
-                                .frame(height: 180)
                         }
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 190)
+                        .clipped()
 
                         // Gradient Overlay
-                        LinearGradient(colors: [.clear, .black.opacity(0.7)], startPoint: .top, endPoint: .bottom)
+                        LinearGradient(colors: [.clear, .black.opacity(0.75)], startPoint: .top, endPoint: .bottom)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 190)
 
                         VStack(alignment: .leading, spacing: 4) {
                             HStack(spacing: 6) {
@@ -209,7 +219,7 @@ struct PublicBusinessWebsiteView: View {
                                 Text(business.address)
                                     .font(.system(size: 13))
                                     .foregroundColor(.manaTextPrimary)
-                                Text("Tirupati, Andhra Pradesh")
+                                Text("\(business.city.capitalized), Andhra Pradesh")
                                     .font(.system(size: 12))
                                     .foregroundColor(.manaTextSecondary)
                             }
@@ -266,42 +276,89 @@ struct PublicBusinessWebsiteView: View {
                             .background(Color.green.opacity(0.12))
                             .cornerRadius(10)
                         } else {
-                            TextField("Your Name", text: $customerName)
-                                .font(.system(size: 13))
-                                .padding(10)
-                                .background(Color.manaSurfaceDark)
-                                .cornerRadius(8)
+                            TextField("Your Full Name *", text: $customerName)
+                                .font(.system(size: 14))
+                                .foregroundColor(.manaTextPrimary)
+                                .padding(12)
+                                .background(Color.white)
+                                .cornerRadius(10)
+                                .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.manaBorder, lineWidth: 1.5))
 
-                            TextField("Your Phone Number", text: $customerPhone)
-                                .font(.system(size: 13))
-                                .padding(10)
-                                .background(Color.manaSurfaceDark)
-                                .cornerRadius(8)
+                            TextField("Your 10-Digit Phone Number *", text: $customerPhone)
+                                .keyboardType(.phonePad)
+                                .font(.system(size: 14))
+                                .foregroundColor(.manaTextPrimary)
+                                .padding(12)
+                                .background(Color.white)
+                                .cornerRadius(10)
+                                .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.manaBorder, lineWidth: 1.5))
 
-                            Button(action: {
-                                showSuccessMessage = true
-                            }) {
+                            TextField("What service or product do you need? (Optional)", text: $message)
+                                .font(.system(size: 14))
+                                .foregroundColor(.manaTextPrimary)
+                                .padding(12)
+                                .background(Color.white)
+                                .cornerRadius(10)
+                                .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.manaBorder, lineWidth: 1.5))
+
+                            Button(action: submitEnquiry) {
                                 HStack {
-                                    Image(systemName: "bolt.fill")
-                                    Text("Send Instant Inquiry")
+                                    if isSubmitting {
+                                        ProgressView().tint(.white)
+                                    } else {
+                                        Image(systemName: "bolt.fill")
+                                        Text("Send Instant Inquiry")
+                                    }
                                 }
-                                .font(.system(size: 13, weight: .bold))
+                                .font(.system(size: 14, weight: .bold))
                                 .foregroundColor(.white)
                                 .frame(maxWidth: .infinity)
-                                .padding(.vertical, 10)
+                                .padding(.vertical, 12)
                                 .background(Color.manaViolet)
-                                .cornerRadius(8)
+                                .cornerRadius(10)
                             }
+                            .disabled(isSubmitting || customerName.trimmingCharacters(in: .whitespaces).isEmpty || customerPhone.trimmingCharacters(in: .whitespaces).isEmpty)
                         }
                     }
                     .padding(14)
                     .background(Color.manaSurfaceDark)
                     .cornerRadius(14)
+                    .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.manaBorder, lineWidth: 1))
                     .padding(.horizontal, 16)
-                    .padding(.bottom, 24)
+                    .padding(.bottom, 28)
                 }
+                .frame(maxWidth: .infinity)
             }
         }
         .background(Color.manaBackground.ignoresSafeArea())
+    }
+
+    private func submitEnquiry() {
+        let cleanName = customerName.trimmingCharacters(in: .whitespaces)
+        let cleanPhone = customerPhone.trimmingCharacters(in: .whitespaces)
+        guard !cleanName.isEmpty, !cleanPhone.isEmpty,
+              let url = URL(string: "https://manacity.in/api/phase1/lead") else { return }
+
+        isSubmitting = true
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        let payload: [String: Any] = [
+            "businessGroupId": business.id,
+            "channel": "WEBSITE",
+            "contactName": cleanName,
+            "contactPhone": cleanPhone,
+            "message": message.trimmingCharacters(in: .whitespaces).isEmpty
+                ? "Quote enquiry for \(business.name) from ManaCity iOS App"
+                : message.trimmingCharacters(in: .whitespaces)
+        ]
+        req.httpBody = try? JSONSerialization.data(withJSONObject: payload)
+
+        URLSession.shared.dataTask(with: req) { _, _, _ in
+            DispatchQueue.main.async {
+                self.isSubmitting = false
+                self.showSuccessMessage = true
+            }
+        }.resume()
     }
 }

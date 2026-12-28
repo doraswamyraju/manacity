@@ -89,8 +89,9 @@ struct PublicHomeView: View {
             VStack(spacing: 0) {
                 // MARK: - Permanent Header (Logo + City Picker + List Your Business + Login/Profile)
                 VStack(spacing: 10) {
-                    HStack(spacing: 8) {
-                        ManaLogoView(type: .horizontal, height: 28)
+                    HStack(spacing: 6) {
+                        ManaLogoView(type: .horizontal, height: 24)
+                            .fixedSize(horizontal: true, vertical: false)
 
                         Button(action: { showCityPicker.toggle() }) {
                             HStack(spacing: 3) {
@@ -98,27 +99,31 @@ struct PublicHomeView: View {
                                     .font(.system(size: 10, weight: .bold))
                                 Text(selectedCity)
                                     .font(.system(size: 12, weight: .bold))
+                                    .lineLimit(1)
                                 Image(systemName: "chevron.down")
-                                    .font(.system(size: 9, weight: .bold))
+                                    .font(.system(size: 8, weight: .bold))
                             }
                             .foregroundColor(.manaViolet)
-                            .padding(.horizontal, 9)
+                            .padding(.horizontal, 8)
                             .padding(.vertical, 6)
                             .background(Color.manaViolet.opacity(0.1))
                             .cornerRadius(16)
+                            .fixedSize(horizontal: true, vertical: false)
                         }
 
-                        Spacer()
+                        Spacer(minLength: 4)
 
                         Button(action: onNavigateToRegister) {
                             Text("List Business")
                                 .font(.system(size: 11, weight: .bold))
+                                .lineLimit(1)
                                 .foregroundColor(.manaViolet)
-                                .padding(.horizontal, 10)
+                                .padding(.horizontal, 9)
                                 .padding(.vertical, 6)
                                 .background(Color.white)
                                 .cornerRadius(8)
                                 .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.manaViolet, lineWidth: 1.2))
+                                .fixedSize(horizontal: true, vertical: false)
                         }
 
                         Button(action: {
@@ -138,11 +143,13 @@ struct PublicHomeView: View {
                             } else {
                                 Text("Login")
                                     .font(.system(size: 12, weight: .bold))
+                                    .lineLimit(1)
                                     .foregroundColor(.white)
-                                    .padding(.horizontal, 12)
-                                    .padding(.vertical, 7)
+                                    .padding(.horizontal, 11)
+                                    .padding(.vertical, 6)
                                     .background(Color.manaViolet)
                                     .cornerRadius(16)
+                                    .fixedSize(horizontal: true, vertical: false)
                             }
                         }
                     }
@@ -189,7 +196,7 @@ struct PublicHomeView: View {
                         verifiedListingsSection
                     }
                     .padding(.top, 14)
-                    .padding(.bottom, 24)
+                    .padding(.bottom, 96)
                 }
                 .refreshable {
                     fetchCategories()
@@ -428,6 +435,7 @@ struct PublicHomeView: View {
                             .id(idx)
                         }
                     }
+                    .padding(.horizontal, 48)
                     .padding(.vertical, 4)
                 }
                 .onChange(of: activeQuickIndex) { newIdx in
