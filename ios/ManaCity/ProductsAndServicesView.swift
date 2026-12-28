@@ -5,6 +5,7 @@ struct LibraryCatalogItem: Identifiable, Codable {
     let name: String
     let category: String
     let type: String // "SERVICE" or "PRODUCT"
+    let pricingMode: String // "PRICE" or "ENQUIRE"
     let defaultPrice: Double?
     let description: String?
     let isAdded: Bool?
@@ -22,13 +23,14 @@ struct ProductsAndServicesView: View {
 
     // Request Form State
     @State private var reqName: String = ""
-    @State private var reqCategory: String = "Digital Marketing"
+    @State private var reqCategory: String = "Corporate & Soft Skills Trainers"
     @State private var reqType: String = "SERVICE"
+    @State private var reqPricingMode: String = "PRICE" // "PRICE" or "ENQUIRE"
     @State private var reqPrice: String = ""
     @State private var reqDescription: String = ""
     @State private var reqSuccess: Bool = false
 
-    let categories = ["All", "Digital Marketing", "Clinics & Health", "Services", "Food & Dining", "Real Estate"]
+    @State private var categories: [String] = ["All", "Corporate & Soft Skills Trainers", "Digital Marketing", "Clinics & Health", "Home Services", "Restaurants & Food", "Real Estate & Builders", "Education & Coaching"]
 
     var filteredItems: [LibraryCatalogItem] {
         var items = masterItems
@@ -224,6 +226,7 @@ struct ProductsAndServicesView: View {
             }
         }
         .onAppear {
+            fetchLiveCategories()
             fetchMasterLibrary()
         }
         .sheet(isPresented: $showRequestModal) {
@@ -231,9 +234,11 @@ struct ProductsAndServicesView: View {
                 name: $reqName,
                 category: $reqCategory,
                 type: $reqType,
+                pricingMode: $reqPricingMode,
                 price: $reqPrice,
                 description: $reqDescription,
                 isSuccess: $reqSuccess,
+                categories: categories.filter { $0 != "All" },
                 onSubmit: submitCatalogRequest,
                 onClose: { showRequestModal = false }
             )
@@ -241,6 +246,28 @@ struct ProductsAndServicesView: View {
         .sheet(item: $selectedDetailItem) { item in
             CatalogDetailSheet(item: item, onClose: { selectedDetailItem = nil })
         }
+    }
+
+    private func fetchLiveCategories() {
+        guard let url = URL(string: "https://manacity.in/api/public/categories") else { return }
+        URLSession.shared.dataTask(with: url) { data, _, _ in
+            DispatchQueue.main.async {
+                guard let data = data,
+                      let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                      let list = json["categories"] as? [[String: Any]] else { return }
+                let names = list.compactMap { $0["name"] as? String }.filter { !$0.isEmpty }
+                if !names.isEmpty {
+                    var merged = ["All"] + names
+                    for c in self.categories where !merged.contains(c) {
+                        merged.append(c)
+                    }
+                    self.categories = merged
+                    if let firstReal = names.first, self.reqCategory.isEmpty {
+                        self.reqCategory = firstReal
+                    }
+                }
+            }
+        }.resume()
     }
 
     private func fetchMasterLibrary() {
@@ -255,26 +282,20 @@ struct ProductsAndServicesView: View {
                    let itemsRaw = json["items"] as? [[String: Any]] {
 
                     let parsed: [LibraryCatalogItem] = itemsRaw.map { raw in
-                        LibraryCatalogItem(
+                        let priceVal = raw["defaultPrice"] as? Double
+                        let modeVal = (raw["pricingMode"] as? String) ?? (priceVal != nil ? "PRICE" : "ENQUIRE")
+                        return LibraryCatalogItem(
                             id: raw["id"] as? String ?? UUID().uuidString,
                             name: raw["name"] as? String ?? "Offering Item",
                             category: raw["category"] as? String ?? "General",
                             type: raw["type"] as? String ?? "SERVICE",
-                            defaultPrice: raw["defaultPrice"] as? Double,
+                            pricingMode: modeVal.uppercased(),
+                            defaultPrice: priceVal,
                             description: raw["description"] as? String ?? "Verified Super Admin catalog offering.",
                             isAdded: false
                         )
                     }
                     self.masterItems = parsed
-
-                    // Populate initial fallback if empty for demonstration
-                    if parsed.isEmpty {
-                        self.masterItems = [
-                            LibraryCatalogItem(id: "101", name: "Social Media", category: "Digital Marketing", type: "SERVICE", defaultPrice: 6999.0, description: "Verified Super Admin catalog offering.", isAdded: true),
-                            LibraryCatalogItem(id: "102", name: "Digital Marketing", category: "Digital Marketing", type: "SERVICE", defaultPrice: 7999.0, description: "Verified Super Admin catalog offering.", isAdded: true)
-                        ]
-                        self.myItems = self.masterItems
-                    }
                 }
             }
         }.resume()
@@ -320,14 +341,18 @@ struct CatalogItemCard: View {
 
                 Spacer()
 
-                if let price = item.defaultPrice {
+                if item.pricingMode == "PRICE", let price = item.defaultPrice {
                     Text("₹\(Int(price))")
                         .font(.system(size: 16, weight: .black))
                         .foregroundColor(.manaEmerald)
                 } else {
-                    Text("Custom Quote")
-                        .font(.system(size: 12, weight: .bold))
-                        .foregroundColor(.manaTextSecondary)
+                    Text("Enquire for Quote")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundColor(.orange)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 4)
+                        .background(Color.orange.opacity(0.14))
+                        .cornerRadius(8)
                 }
             }
 
@@ -419,14 +444,14 @@ struct RequestCatalogItemSheet: View {
     @Binding var name: String
     @Binding var category: String
     @Binding var type: String
+    @Binding var pricingMode: String
     @Binding var price: String
     @Binding var description: String
     @Binding var isSuccess: Bool
 
+    let categories: [String]
     let onSubmit: () -> Void
     let onClose: () -> Void
-
-    let categories = ["Digital Marketing", "Clinics & Health", "Services", "Food & Dining", "Real Estate"]
 
     var body: some View {
         VStack(spacing: 16) {
@@ -490,7 +515,20 @@ struct RequestCatalogItemSheet: View {
                             .pickerStyle(.segmented)
                         }
 
-                        CustomFormField(label: "Standard Price (₹)", placeholder: "e.g. 7999", text: $price)
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("Pricing Display Mode")
+                                .font(.system(size: 12, weight: .bold))
+                                .foregroundColor(.manaTextSecondary)
+                            Picker("Pricing Mode", selection: $pricingMode) {
+                                Text("Show Fixed Price").tag("PRICE")
+                                Text("Enquire for Quote").tag("ENQUIRE")
+                            }
+                            .pickerStyle(.segmented)
+                        }
+
+                        if pricingMode == "PRICE" {
+                            CustomFormField(label: "Standard Price (₹)", placeholder: "e.g. 7999", text: $price)
+                        }
                         CustomFormField(label: "Description / Notes", placeholder: "Describe what's included in this service...", text: $description)
 
                         Button(action: onSubmit) {
@@ -546,9 +584,9 @@ struct CatalogDetailSheet: View {
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundColor(.manaTextSecondary)
                     Spacer()
-                    Text(item.defaultPrice != nil ? "₹\(Int(item.defaultPrice!))" : "Custom Pricing")
-                        .font(.system(size: 20, weight: .black))
-                        .foregroundColor(.manaEmerald)
+                    Text(item.pricingMode == "PRICE" && item.defaultPrice != nil ? "₹\(Int(item.defaultPrice!))" : "Enquire for Quote")
+                        .font(.system(size: 18, weight: .black))
+                        .foregroundColor(item.pricingMode == "PRICE" ? .manaEmerald : .orange)
                 }
                 .padding(14)
                 .background(Color.manaSurfaceDark)

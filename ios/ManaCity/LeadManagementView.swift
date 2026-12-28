@@ -159,35 +159,9 @@ struct LeadManagementView: View {
     }
 
     private func syncLeads() {
-        // Build initial real dataset matching screenshot
-        self.localLeads = [
-            LeadModel(
-                id: "l1",
-                name: "Ramesh Kumar",
-                phone: "9876543210",
-                email: "ramesh@gmail.com",
-                channel: "WHATSAPP",
-                status: "NEW",
-                priority: "HIGH",
-                saleValue: nil,
-                notes: "Inquired about Digital Marketing plan."
-            ),
-            LeadModel(
-                id: "l2",
-                name: "Balaji Enterprises",
-                phone: "9440012345",
-                email: "contact@balaji.in",
-                channel: "META_ADS",
-                status: "CONTACTED",
-                priority: "MEDIUM",
-                saleValue: nil,
-                notes: "Requested quote for store branding."
-            )
-        ]
-
-        // Map parent leads if available
+        // 1. Seed immediately from parent binding if already fetched
         if !leads.isEmpty {
-            let mapped = leads.map { l in
+            self.localLeads = leads.map { l in
                 LeadModel(
                     id: l.id,
                     name: l.name,
@@ -197,11 +171,62 @@ struct LeadManagementView: View {
                     status: l.status.uppercased(),
                     priority: "MEDIUM",
                     saleValue: nil,
-                    notes: l.notes
+                    notes: l.notes,
+                    createdAt: l.createdAt
                 )
             }
-            self.localLeads = mapped
         }
+
+        // 2. Fetch live leads from ManaCity backend (automatically respects heldForClaim isolation)
+        let bgId = UserDefaults.standard.string(forKey: "businessGroupId") ?? ""
+        guard !bgId.isEmpty,
+              let token = UserDefaults.standard.string(forKey: "userToken"),
+              let url = URL(string: "https://manacity.in/api/phase1/lead/dashboard/\(bgId)") else {
+            return
+        }
+
+        isLoading = true
+        var req = URLRequest(url: url)
+        req.httpMethod = "GET"
+        req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+
+        URLSession.shared.dataTask(with: req) { data, _, _ in
+            DispatchQueue.main.async {
+                self.isLoading = false
+                guard let data = data,
+                      let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                      let rawLeads = json["leads"] as? [[String: Any]] else {
+                    return
+                }
+
+                let fetched: [LeadModel] = rawLeads.map { raw in
+                    LeadModel(
+                        id: raw["id"] as? String ?? UUID().uuidString,
+                        name: raw["contactName"] as? String ?? "Customer Inquiry",
+                        phone: raw["contactPhone"] as? String ?? "",
+                        email: raw["contactEmail"] as? String,
+                        channel: (raw["channel"] as? String ?? "DIRECTORY").uppercased(),
+                        status: (raw["status"] as? String ?? "NEW").uppercased(),
+                        priority: "MEDIUM",
+                        saleValue: nil,
+                        notes: raw["message"] as? String,
+                        createdAt: raw["createdAt"] as? String
+                    )
+                }
+                self.localLeads = fetched
+                self.leads = fetched.map { lm in
+                    Lead(
+                        id: lm.id,
+                        name: lm.name,
+                        phone: lm.phone,
+                        source: lm.channel,
+                        status: lm.status,
+                        notes: lm.notes ?? "",
+                        createdAt: lm.createdAt ?? ""
+                    )
+                }
+            }
+        }.resume()
     }
 
     private func performConvert(_ lead: LeadModel, saleValue: Double) {

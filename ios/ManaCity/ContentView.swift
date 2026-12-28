@@ -22,17 +22,43 @@ struct ContentView: View {
             Group {
                 switch currentScreen {
                 case .publicHome, .customerDashboard:
-                    CustomerMainTabView(
-                        onSelectBusiness: { biz in
-                            selectedBusinessForWebsite = biz
-                        },
-                        onNavigateToLogin: { currentScreen = .customerLogin },
-                        onNavigateToRegister: { currentScreen = .registerBusiness },
-                        onLogout: {
-                            clearSession()
-                            currentScreen = .publicHome
+                    ZStack(alignment: .bottomTrailing) {
+                        CustomerMainTabView(
+                            onSelectBusiness: { biz in
+                                selectedBusinessForWebsite = biz
+                            },
+                            onNavigateToLogin: { currentScreen = .customerLogin },
+                            onNavigateToRegister: { currentScreen = .registerBusiness },
+                            onLogout: {
+                                clearSession()
+                                currentScreen = .publicHome
+                            }
+                        )
+
+                        if let token = UserDefaults.standard.string(forKey: "userToken"), !token.isEmpty {
+                            let role = (UserDefaults.standard.string(forKey: "userRole") ?? "").uppercased()
+                            if role == "BUSINESS_OWNER" || role == "SUPER_ADMIN" {
+                                Button(action: {
+                                    currentScreen = role == "SUPER_ADMIN" ? .superAdminConsole : .adminDashboard
+                                }) {
+                                    HStack(spacing: 6) {
+                                        Image(systemName: role == "SUPER_ADMIN" ? "shield.lefthalf.filled" : "building.2.fill")
+                                            .font(.system(size: 12, weight: .bold))
+                                        Text(role == "SUPER_ADMIN" ? "Super Admin" : "Business Portal")
+                                            .font(.system(size: 12, weight: .bold))
+                                    }
+                                    .foregroundColor(.white)
+                                    .padding(.horizontal, 14)
+                                    .padding(.vertical, 10)
+                                    .background(Color.manaEmerald)
+                                    .cornerRadius(24)
+                                    .shadow(color: Color.black.opacity(0.25), radius: 6, y: 3)
+                                }
+                                .padding(.trailing, 16)
+                                .padding(.bottom, 64)
+                            }
                         }
-                    )
+                    }
 
                 case .customerLogin:
                     LoginView(
@@ -83,6 +109,9 @@ struct ContentView: View {
                     AdminDashboardView(
                         onLogout: {
                             clearSession()
+                            currentScreen = .publicHome
+                        },
+                        onExplore: {
                             currentScreen = .publicHome
                         },
                         onNavigateToWizard: {
@@ -152,6 +181,9 @@ struct ContentView: View {
                     return
                 }
 
+                if let bgId = bg["id"] as? String, !bgId.isEmpty {
+                    UserDefaults.standard.set(bgId, forKey: "businessGroupId")
+                }
                 if let bgName = bg["name"] as? String, !bgName.isEmpty {
                     UserDefaults.standard.set(bgName, forKey: "userBusinessName")
                 }
@@ -230,7 +262,10 @@ struct ContentView: View {
         UserDefaults.standard.removeObject(forKey: "userName")
         UserDefaults.standard.removeObject(forKey: "userBusinessName")
         UserDefaults.standard.removeObject(forKey: "businessStatus")
+        UserDefaults.standard.removeObject(forKey: "businessApprovalStatus")
         UserDefaults.standard.removeObject(forKey: "businessPaymentMode")
+        UserDefaults.standard.removeObject(forKey: "businessGroupId")
+        UserDefaults.standard.removeObject(forKey: "openBillingAfterOnboarding")
         UserDefaults.standard.set(true, forKey: "didExplicitLogout")
     }
 }
