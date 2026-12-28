@@ -157,12 +157,16 @@ struct ContentView: View {
                 }
                 let isSetupComplete = bg["isSetupComplete"] as? Bool ?? false
                 let status = bg["status"] as? String ?? "LIVE"
+                let approvalStatus = bg["approvalStatus"] as? String ?? "APPROVED"
                 let paymentMode = bg["paymentMode"] as? String ?? "BYPASSED"
 
                 UserDefaults.standard.set(status, forKey: "businessStatus")
+                UserDefaults.standard.set(approvalStatus, forKey: "businessApprovalStatus")
                 UserDefaults.standard.set(paymentMode, forKey: "businessPaymentMode")
 
-                if !isSetupComplete {
+                // Only route brand-new unapproved profiles to Onboarding; already-LIVE businesses go straight to Dashboard
+                let isAlreadyLive = (status == "LIVE" && approvalStatus != "PENDING_APPROVAL")
+                if !isSetupComplete && !isAlreadyLive {
                     self.currentScreen = .onboarding
                 } else {
                     self.currentScreen = .adminDashboard
