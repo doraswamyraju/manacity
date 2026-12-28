@@ -51,10 +51,11 @@ export default function ListYourBusiness({ onAuthSuccess, onNavigateToLogin, use
     try {
       const response = await axios.post('/api/auth/register', {
         name,
-        email,
+        email: email.trim().toLowerCase(),
         phone,
         password,
         role: 'BUSINESS_OWNER',
+        signupOnly: true,
         businessName: businessNameInput,
         city: cityInput
       });
@@ -78,7 +79,8 @@ export default function ListYourBusiness({ onAuthSuccess, onNavigateToLogin, use
     try {
       const response = await axios.post('/api/auth/google', {
         idToken: credentialResponse.credential,
-        role: 'BUSINESS_OWNER'
+        role: 'BUSINESS_OWNER',
+        signupOnly: true
       });
       const { token, user: authedUser } = response.data;
       
@@ -251,12 +253,18 @@ export default function ListYourBusiness({ onAuthSuccess, onNavigateToLogin, use
                 <Building2 size={24} color="#38bdf8" />
               </div>
               <h2 style={{ fontSize: '1.4rem', fontWeight: 900, color: '#ffffff' }}>
-                Register Your Business Free
+                Register a New Business
               </h2>
               <p style={{ fontSize: '0.82rem', color: '#94a3b8', marginTop: '0.2rem' }}>
-                Join ManaCity in less than 2 minutes
+                New business signups only — get onboarded in less than 2 minutes
               </p>
             </div>
+
+            {user && (
+              <div style={{ backgroundColor: 'rgba(56, 189, 248, 0.12)', border: '1px solid rgba(56, 189, 248, 0.35)', color: '#bae6fd', padding: '0.7rem 0.85rem', borderRadius: '10px', fontSize: '0.78rem', marginBottom: '1rem', lineHeight: 1.45 }}>
+                Currently signed in as <strong>{user.email}</strong>. Use a <strong>new business email</strong> below to register a new business account.
+              </div>
+            )}
 
             {error && (
               <div style={{ backgroundColor: 'rgba(239, 68, 68, 0.15)', border: '1px solid #ef4444', color: '#fca5a5', padding: '0.75rem', borderRadius: '10px', fontSize: '0.82rem', marginBottom: '1rem', textAlign: 'center' }}>
@@ -371,12 +379,12 @@ export default function ListYourBusiness({ onAuthSuccess, onNavigateToLogin, use
             </div>
 
             <div style={{ marginTop: '1.25rem', fontSize: '0.82rem', color: '#94a3b8', textAlign: 'center' }}>
-              Already registered?{' '}
+              Already have a business account?{' '}
               <span
-                onClick={onNavigateToLogin}
-                style={{ color: '#38bdf8', cursor: 'pointer', fontWeight: 800 }}
+                onClick={() => navigate('/business-login')}
+                style={{ color: '#34d399', cursor: 'pointer', fontWeight: 800 }}
               >
-                Sign In Here
+                Business Login →
               </span>
             </div>
           </div>

@@ -249,8 +249,8 @@ exports.getOnboardingState = async (req, res) => {
       });
     }
 
-    // Auto-create business group ONLY if missing and user is NOT SUPER_ADMIN
-    if (!businessGroup && req.user.role !== 'SUPER_ADMIN') {
+    // Auto-create business group ONLY if missing and user is a BUSINESS_OWNER (never SUPER_ADMIN or CUSTOMER)
+    if (!businessGroup && req.user.role === 'BUSINESS_OWNER') {
       businessGroup = await prisma.businessGroup.create({
         data: {
           name: `${req.user.name}'s Business`,

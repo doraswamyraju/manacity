@@ -120,8 +120,10 @@ function App() {
     localStorage.setItem('user', JSON.stringify(authenticatedUser));
     if (authenticatedUser.role === 'SUPER_ADMIN') {
       navigate('/admin');
+    } else if (authenticatedUser.role === 'CUSTOMER') {
+      navigate('/dashboard');
     } else {
-      // Route owner cleanly: incomplete setup -> /onboarding; completed but unpaid pending approval -> /billing; live/paid -> /dashboard
+      // Route business owner cleanly: incomplete setup -> /onboarding; completed but unpaid pending approval -> /billing; live/paid -> /dashboard
       axios.get('/api/business/onboarding-state')
         .then((res) => {
           const bg = res.data.businessGroup;
@@ -143,12 +145,13 @@ function App() {
 
 
   const handleLogout = () => {
+    const prevRole = user?.role;
     localStorage.removeItem('token');
     localStorage.removeItem('user');
     delete axios.defaults.headers.common['Authorization'];
     setUser(null);
     setBusinessGroup(null);
-    navigate('/login');
+    navigate(prevRole === 'BUSINESS_OWNER' || prevRole === 'SUPER_ADMIN' ? '/business-login' : '/login');
   };
 
   if (loading) {
@@ -189,9 +192,10 @@ function App() {
 
 
       {/* Auth & Landing Routes */}
-      <Route path="/login" element={<Login onAuthSuccess={handleAuthSuccess} onNavigateToRegister={() => navigate('/register')} />} />
-      <Route path="/register" element={<Register onAuthSuccess={handleAuthSuccess} onNavigateToLogin={() => navigate('/login')} user={user} />} />
-      <Route path="/list-your-business" element={<Register onAuthSuccess={handleAuthSuccess} onNavigateToLogin={() => navigate('/login')} user={user} />} />
+      <Route path="/login" element={<Login portalMode="customer" onAuthSuccess={handleAuthSuccess} onNavigateToRegister={() => navigate('/list-your-business')} />} />
+      <Route path="/business-login" element={<Login portalMode="business" onAuthSuccess={handleAuthSuccess} onNavigateToRegister={() => navigate('/list-your-business')} />} />
+      <Route path="/register" element={<Register onAuthSuccess={handleAuthSuccess} onNavigateToLogin={() => navigate('/business-login')} user={user} />} />
+      <Route path="/list-your-business" element={<Register onAuthSuccess={handleAuthSuccess} onNavigateToLogin={() => navigate('/business-login')} user={user} />} />
 
       {/* Compliance / Landing Pages */}
       <Route path="/privacy" element={<PrivacyPolicy />} />

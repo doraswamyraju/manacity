@@ -231,7 +231,7 @@ export default function Header({ user, selectedCity = 'tirupati', onCityChange, 
         <div style={{ display: 'flex', alignItems: 'center', gap: '1.15rem', flexShrink: 0 }}>
           <button
             type="button"
-            onClick={() => navigate('/register')}
+            onClick={() => navigate('/list-your-business')}
             style={{
               backgroundColor: '#ffffff',
               border: '1.5px solid #2563eb',

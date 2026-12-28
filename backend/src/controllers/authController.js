@@ -26,7 +26,12 @@ exports.register = async (req, res) => {
     // Check if user exists
     const existingUser = await prisma.user.findUnique({ where: { email: normalizedEmail } });
     if (existingUser) {
-      return res.status(400).json({ error: 'Email already registered.' });
+      return res.status(409).json({
+        error:
+          req.body?.signupOnly
+            ? 'This email is already registered. List Your Business is for new businesses only — please use Business Login.'
+            : 'Email already registered. Please sign in instead.'
+      });
     }
 
     // Hash password
@@ -100,22 +105,45 @@ exports.register = async (req, res) => {
 // 2. Email/Password Login
 exports.login = async (req, res) => {
   try {
-    const { email, password } = req.body;
+    const { email, password, portal } = req.body;
 
     if (!email || !password) {
       return res.status(400).json({ error: 'Email and password are required.' });
     }
 
-    // Find user
-    const user = await prisma.user.findUnique({ where: { email } });
+    const normalizedEmail = String(email).trim().toLowerCase();
+
+    // Find user (check normalized lowercase first, then raw fallback for legacy mixed-case accounts)
+    let user = await prisma.user.findUnique({ where: { email: normalizedEmail } });
+    if (!user && normalizedEmail !== email) {
+      user = await prisma.user.findUnique({ where: { email } });
+    }
     if (!user) {
       return res.status(400).json({ error: 'Invalid login credentials.' });
+    }
+
+    if (!user.passwordHash) {
+      return res.status(400).json({ error: 'This account uses Google Sign-In. Please continue with Google.' });
     }
 
     // Check password
     const isMatch = await bcrypt.compare(password, user.passwordHash);
     if (!isMatch) {
       return res.status(400).json({ error: 'Invalid login credentials.' });
+    }
+
+    // Strict portal role isolation when requested by web Customer Login / Business Login pages
+    if (portal === 'CUSTOMER' && user.role !== 'CUSTOMER') {
+      return res.status(403).json({
+        code: 'BUSINESS_ACCOUNT_USE_BUSINESS_LOGIN',
+        error: 'This email is registered as a Business/Admin account. Please use the Business Login button below.'
+      });
+    }
+    if (portal === 'BUSINESS' && user.role === 'CUSTOMER') {
+      return res.status(403).json({
+        code: 'CUSTOMER_ACCOUNT_USE_CUSTOMER_LOGIN',
+        error: 'This email is registered as a Customer account. Please use Customer Login instead.'
+      });
     }
 
     const token = generateToken(user.id);
@@ -247,6 +275,9 @@ exports.googleAuth = async (req, res) => {
     const name = payload.name || email.split('@')[0];
     const profilePicture = payload.picture || null;
 
+    const portal = req.body?.portal ? String(req.body.portal).toUpperCase() : null; // 'CUSTOMER' | 'BUSINESS' | null
+    const signupOnly = Boolean(req.body?.signupOnly);
+
     // Search user safely
     let user = await prisma.user.findFirst({
       where: { googleId: googleId }
@@ -256,67 +287,97 @@ exports.googleAuth = async (req, res) => {
       user = await prisma.user.findUnique({
         where: { email: email }
       });
+    }
 
-      if (user) {
-        // Link existing account to Google provider
-        user = await prisma.user.update({
-          where: { id: user.id },
-          data: {
-            googleId: googleId,
-            provider: 'GOOGLE',
-            profilePicture: profilePicture || user.profilePicture
-          }
+    // Enforce "List Your Business" = strictly NEW businesses only
+    if (signupOnly && user) {
+      return res.status(409).json({
+        code: user.role === 'CUSTOMER' ? 'EXISTING_CUSTOMER_EMAIL' : 'EXISTING_BUSINESS_ACCOUNT',
+        error:
+          user.role === 'CUSTOMER'
+            ? 'This Google account is already registered as a Customer account. Please use a separate business email to register a new business.'
+            : 'This Google account is already registered as a Business account. Please sign in using Business Login instead.'
+      });
+    }
+
+    // Enforce Customer Login portal = strictly CUSTOMER accounts only
+    if (portal === 'CUSTOMER' && user && user.role !== 'CUSTOMER') {
+      return res.status(403).json({
+        code: 'BUSINESS_ACCOUNT_USE_BUSINESS_LOGIN',
+        error: 'This Google account is registered as a Business/Admin account. Please use the Business Login button below.'
+      });
+    }
+
+    // Enforce Business Login portal = strictly EXISTING BUSINESS_OWNER / SUPER_ADMIN accounts only
+    if (portal === 'BUSINESS') {
+      if (!user) {
+        return res.status(404).json({
+          code: 'BUSINESS_ACCOUNT_NOT_FOUND',
+          error: 'No business account found for this Google email. Please register your new business via List Your Business.'
         });
-      } else {
-        const requestedRole = (req.body && req.body.role === 'CUSTOMER') ? 'CUSTOMER' : 'BUSINESS_OWNER';
-
-        // Create new Google user
-        user = await prisma.user.create({
-          data: {
-            email: email,
-            name: name,
-            provider: 'GOOGLE',
-            googleId: googleId,
-            profilePicture: profilePicture,
-            role: requestedRole
-          }
-        });
-
-        // Only create default BusinessGroup for BUSINESS_OWNER user
-        if (requestedRole === 'BUSINESS_OWNER') {
-          const businessGroup = await prisma.businessGroup.create({
-            data: {
-              name: `${user.name}'s Business`,
-              ownerId: user.id,
-              email: email,
-              status: 'PENDING_APPROVAL',
-              approvalStatus: 'PENDING_APPROVAL',
-              paymentMode: 'REQUIRED',
-              sourceType: 'ORGANIC'
-            }
-          });
-
-          // Setup initial pending subscription (activates after Razorpay AutoPay + Super Admin approval)
-          await prisma.subscription.create({
-            data: {
-              businessGroupId: businessGroup.id,
-              tier: 'FREE',
-              status: 'ACTIVE',
-              locationLimit: 1,
-              websiteLimit: 1
-            }
-          });
-        }
       }
-    } else {
-      // Update profile picture and details if changed
+      if (user.role === 'CUSTOMER') {
+        return res.status(403).json({
+          code: 'CUSTOMER_ACCOUNT_USE_CUSTOMER_LOGIN',
+          error: 'This Google account is registered as a Customer account. Please use Customer Login instead.'
+        });
+      }
+    }
+
+    if (user) {
+      // Link existing account to Google provider or refresh profile picture
       user = await prisma.user.update({
         where: { id: user.id },
         data: {
+          googleId: user.googleId || googleId,
+          provider: user.provider || 'GOOGLE',
           name: name || user.name,
           profilePicture: profilePicture || user.profilePicture
         }
       });
+    } else {
+      const requestedRole =
+        portal === 'CUSTOMER' || (req.body && req.body.role === 'CUSTOMER')
+          ? 'CUSTOMER'
+          : 'BUSINESS_OWNER';
+
+      // Create new Google user
+      user = await prisma.user.create({
+        data: {
+          email: email,
+          name: name,
+          provider: 'GOOGLE',
+          googleId: googleId,
+          profilePicture: profilePicture,
+          role: requestedRole
+        }
+      });
+
+      // Only create default BusinessGroup for BUSINESS_OWNER user
+      if (requestedRole === 'BUSINESS_OWNER') {
+        const businessGroup = await prisma.businessGroup.create({
+          data: {
+            name: `${user.name}'s Business`,
+            ownerId: user.id,
+            email: email,
+            status: 'PENDING_APPROVAL',
+            approvalStatus: 'PENDING_APPROVAL',
+            paymentMode: 'REQUIRED',
+            sourceType: 'ORGANIC'
+          }
+        });
+
+        // Setup initial pending subscription (activates after Razorpay AutoPay + Super Admin approval)
+        await prisma.subscription.create({
+          data: {
+            businessGroupId: businessGroup.id,
+            tier: 'FREE',
+            status: 'ACTIVE',
+            locationLimit: 1,
+            websiteLimit: 1
+          }
+        });
+      }
     }
 
     const token = generateToken(user.id);
