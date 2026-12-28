@@ -223,6 +223,7 @@ struct ContentView: View {
     }
 
     private func clearSession() {
+        GoogleSignInManager.shared.signOut()
         UserDefaults.standard.removeObject(forKey: "userToken")
         UserDefaults.standard.removeObject(forKey: "userRole")
         UserDefaults.standard.removeObject(forKey: "userEmail")
